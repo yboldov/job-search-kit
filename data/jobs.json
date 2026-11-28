@@ -1,0 +1,65 @@
+[
+  {
+    "doc_id": "example-head-of-product",
+    "title": "Head of Product (пример)",
+    "company": "Example Apps",
+    "role": "head_product",
+    "country": "Германия",
+    "tier": 1,
+    "location": "Берлин",
+    "format": "гибрид",
+    "industry": "Приложения для пользователей",
+    "found": "2026-01-15",
+    "posted": "2026-01-14",
+    "source": "пример",
+    "url": "https://example.com/jobs/1",
+    "status": "new",
+    "note": "Выдуманная вакансия для примера, удалите перед работой. Резюме: «Lead».",
+    "assessment": {
+      "score": 78,
+      "verdict": "apply",
+      "summary": "Пример разбора: роль и отрасль подходят.",
+      "strengths": [
+        "Совпадает уровень роли",
+        "Нужный формат работы"
+      ],
+      "gaps": [
+        "Размер команды не указан"
+      ],
+      "red_flags": []
+    }
+  },
+  {
+    "doc_id": "example-senior-product-manager",
+    "title": "Senior Product Manager (пример)",
+    "company": "Example Soft",
+    "role": "senior_pm",
+    "industry": "Софт",
+    "country": "Нидерланды",
+    "tier": 2,
+    "location": "Амстердам",
+    "format": "удалённо",
+    "found": "2026-01-15",
+    "posted": "2026-01-14",
+    "source": "пример",
+    "url": "https://example.com/jobs/2",
+    "status": "rejected",
+    "status_changed": "2026-01-16T10:00:00Z",
+    "reject_reasons": [
+      "local_language"
+    ],
+    "note": "Выдуманная вакансия для примера отказа, удалите перед работой. Резюме: «PM».",
+    "assessment": {
+      "score": 40,
+      "verdict": "skip",
+      "summary": "Пример: требуется местный язык.",
+      "strengths": [
+        "Совпадает уровень роли"
+      ],
+      "gaps": [],
+      "red_flags": [
+        "Нужен местный язык"
+      ]
+    }
+  }
+]

@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <title>Вход — Трекер вакансий</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.1);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
+      --bad: #dc2626;
+      --good: #059669;
+      --shadow: 0 8px 30px rgba(15, 23, 42, 0.08);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0b0f17;
+        --card: #111827;
+        --surface-2: #172033;
+        --border: rgba(148, 163, 184, 0.16);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #60a5fa;
+        --accent-hover: #3b82f6;
+        --bad: #f87171;
+        --good: #34d399;
+        --shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 24px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0;
+      font-size: 13.5px;
+      line-height: 1.5;
+      color: var(--muted);
+    }
+    .btn {
+      width: 100%;
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: var(--accent);
+      color: #fff;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover:not(:disabled) { background: var(--border); }
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    input[type="text"] {
+      width: 100%;
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.28em;
+      text-align: center;
+      outline: none;
+    }
+    input[type="text"]:focus { border-color: var(--accent); }
+    .msg {
+      font-size: 13px;
+      min-height: 18px;
+      line-height: 1.4;
+    }
+    .msg.err { color: var(--bad); }
+    .msg.ok { color: var(--good); }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div>
+      <h1>Трекер вакансий</h1>
+      <p style="margin-top: 6px;">Вход по одноразовому 6-значному коду через Telegram.</p>
+    </div>
+
+    <div id="stepRequest">
+      <button type="button" class="btn" id="btnRequest" onclick="requestCode()">Получить код в Telegram</button>
+    </div>
+
+    <form id="stepVerify" class="field hidden" onsubmit="verifyCode(event)">
+      <input
+        type="text"
+        id="codeInput"
+        inputmode="numeric"
+        pattern="[0-9]{6}"
+        maxlength="6"
+        autocomplete="one-time-code"
+        placeholder="••••••"
+        required
+      />
+      <button type="submit" class="btn" id="btnVerify">Войти</button>
+      <button type="button" class="btn btn-secondary" id="btnResend" onclick="requestCode()">Отправить новый код</button>
+    </form>
+
+    <div id="statusMsg" class="msg"></div>
+  </main>
+
+  <script>
+    const statusMsg = document.getElementById("statusMsg");
+    const stepRequest = document.getElementById("stepRequest");
+    const stepVerify = document.getElementById("stepVerify");
+    const codeInput = document.getElementById("codeInput");
+    const btnRequest = document.getElementById("btnRequest");
+    const btnVerify = document.getElementById("btnVerify");
+    const btnResend = document.getElementById("btnResend");
+
+    function setMsg(text, kind = "") {
+      statusMsg.textContent = text;
+      statusMsg.className = "msg" + (kind ? " " + kind : "");
+    }
+
+    async function requestCode() {
+      btnRequest.disabled = true;
+      btnResend.disabled = true;
+      setMsg("Отправляю код в Telegram...");
+      try {
+        const res = await fetch("/api/auth/request-code", { method: "POST" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        stepRequest.classList.add("hidden");
+        stepVerify.classList.remove("hidden");
+        codeInput.value = "";
+        codeInput.focus();
+        setMsg("Код отправлен в Telegram (действует 5 минут).", "ok");
+      } catch (err) {
+        setMsg(`Ошибка: ${err.message}`, "err");
+      } finally {
+        btnRequest.disabled = false;
+        btnResend.disabled = false;
+      }
+    }
+
+    async function verifyCode(e) {
+      if (e) e.preventDefault();
+      if (btnVerify.disabled) return;
+      const code = codeInput.value.replace(/\D+/g, "");
+      if (!/^\d{6}$/.test(code)) {
+        setMsg("Введите 6 цифр из Telegram.", "err");
+        return;
+      }
+      btnVerify.disabled = true;
+      setMsg("Проверяю код...");
+      try {
+        const res = await fetch("/api/auth/verify-code", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        window.location.href = "/";
+      } catch (err) {
+        setMsg(err.message, "err");
+        btnVerify.disabled = false;
+      }
+    }
+
+    codeInput.addEventListener("input", () => {
+      const digits = codeInput.value.replace(/\D+/g, "").slice(0, 6);
+      if (codeInput.value !== digits) codeInput.value = digits;
+      if (digits.length === 6) verifyCode();
+    });
+  </script>
+</body>
+</html>

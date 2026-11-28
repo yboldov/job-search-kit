@@ -1,0 +1,34 @@
+name: Проверки
+
+# Signal only: nothing is blocked or deployed here.
+on:
+  push:
+    branches-ignore: [main]  # main: checks-main.yml
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Проверки файлов
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Установить разбор YAML
+        run: pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: Маркеры конфликта, большие файлы, Python, JSON, CSV, YAML
+        env:
+          # pull request: HEAD is the test merge, its first parent is the base it was built on
+          BASE_SHA: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: python3 -I .github/checks/check.py

@@ -1,0 +1,1595 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="robots" content="noindex, nofollow, noarchive, nosnippet" />
+  <title>Вакансии — Активный трекер</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --bg-elevated: rgba(248, 250, 252, 0.84);
+      --card: #ffffff;
+      --surface-2: #f1f5f9;
+      --border: rgba(15, 23, 42, 0.08);
+      --border-strong: rgba(15, 23, 42, 0.16);
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.1);
+      --good: #059669;
+      --good-soft: rgba(5, 150, 105, 0.12);
+      --later: #d97706;
+      --later-soft: rgba(217, 119, 6, 0.12);
+      --bad: #dc2626;
+      --bad-soft: rgba(220, 38, 38, 0.1);
+      --applied: #4f46e5;
+      --applied-soft: rgba(79, 70, 229, 0.12);
+      --star: #b45309;
+      --star-soft: rgba(245, 158, 11, 0.14);
+      --shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 24px rgba(15, 23, 42, 0.04);
+      --radius: 14px;
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #0b0f17;
+        --bg-elevated: rgba(11, 15, 23, 0.84);
+        --card: #111827;
+        --surface-2: #172033;
+        --border: rgba(148, 163, 184, 0.14);
+        --border-strong: rgba(148, 163, 184, 0.28);
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --subtle: #64748b;
+        --accent: #60a5fa;
+        --accent-soft: rgba(96, 165, 250, 0.14);
+        --good: #34d399;
+        --good-soft: rgba(52, 211, 153, 0.14);
+        --later: #fbbf24;
+        --later-soft: rgba(251, 191, 36, 0.14);
+        --bad: #f87171;
+        --bad-soft: rgba(248, 113, 113, 0.14);
+        --applied: #a5b4fc;
+        --applied-soft: rgba(165, 180, 252, 0.15);
+        --star: #fbbf24;
+        --star-soft: rgba(251, 191, 36, 0.14);
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 28px rgba(0, 0, 0, 0.22);
+      }
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b0f17;
+      --bg-elevated: rgba(11, 15, 23, 0.84);
+      --card: #111827;
+      --surface-2: #172033;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --subtle: #64748b;
+      --accent: #60a5fa;
+      --accent-soft: rgba(96, 165, 250, 0.14);
+      --good: #34d399;
+      --good-soft: rgba(52, 211, 153, 0.14);
+      --later: #fbbf24;
+      --later-soft: rgba(251, 191, 36, 0.14);
+      --bad: #f87171;
+      --bad-soft: rgba(248, 113, 113, 0.14);
+      --applied: #a5b4fc;
+      --applied-soft: rgba(165, 180, 252, 0.15);
+      --star: #fbbf24;
+      --star-soft: rgba(251, 191, 36, 0.14);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.25), 0 10px 28px rgba(0, 0, 0, 0.22);
+    }
+
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      background: var(--bg-elevated);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .topbar-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 20px 10px;
+    }
+
+    .header-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .subtitle {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .header-controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .sync-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--muted);
+    }
+    .sync-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--good);
+    }
+    .sync-pill.busy .sync-dot { background: var(--later); }
+    .sync-pill.err .sync-dot { background: var(--bad); }
+
+    .segmented {
+      display: inline-flex;
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      gap: 2px;
+    }
+
+    .segmented button {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 9px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+    .segmented button.active {
+      background: var(--card);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .btn-ghost {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 6px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .btn-ghost:hover { border-color: var(--border-strong); background: var(--surface-2); }
+
+    .tabs-bar {
+      display: flex;
+      gap: 6px;
+      margin-top: 12px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+    .tabs-bar::-webkit-scrollbar { display: none; }
+
+    .tab-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--muted);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 12px;
+      border-radius: 10px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+    .tab-btn:hover { background: var(--surface-2); color: var(--text); }
+    .tab-btn.active {
+      background: var(--card);
+      color: var(--text);
+      border-color: var(--border);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    }
+
+    .tab-count {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--muted);
+    }
+    .tab-btn.active .tab-count {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 18px 20px 80px;
+    }
+
+    .filters-card {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      box-shadow: var(--shadow);
+      margin-bottom: 16px;
+    }
+
+    .search-wrap {
+      position: relative;
+      flex: 1 1 240px;
+      min-width: 200px;
+    }
+
+    .search-wrap input {
+      width: 100%;
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 34px 8px 12px;
+      font-size: 13px;
+      outline: none;
+    }
+    .search-wrap input:focus { border-color: var(--accent); }
+
+    .kbd-hint {
+      position: absolute;
+      right: 9px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-size: 11px;
+      color: var(--subtle);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 0 5px;
+      pointer-events: none;
+    }
+
+    select {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 8px 10px;
+      font-size: 13px;
+      cursor: pointer;
+      outline: none;
+    }
+    select:focus { border-color: var(--accent); }
+
+    .chip-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 11px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .chip-toggle.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .filter-meta {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--subtle);
+    }
+
+    .jobs-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .job-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: transform 0.18s ease, opacity 0.18s ease, border-color 0.15s ease;
+    }
+    .job-card:hover { border-color: var(--border-strong); }
+    .job-card.mandatory { border-left: 3px solid var(--star); }
+    .assess-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; flex-wrap: wrap; }
+    .score-badge {
+      font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 999px; white-space: nowrap;
+    }
+    .score-badge.apply { color: var(--good); background: var(--good-soft); }
+    .score-badge.caution { color: var(--later); background: var(--later-soft); }
+    .score-badge.skip { color: var(--bad); background: var(--bad-soft); }
+    .assess-summary { font-size: 13.5px; color: var(--muted); flex: 1 1 200px; min-width: 0; }
+    .assess-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 8px 0 4px; }
+    .assess-box { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+    .assess-box h4 { margin: 0 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+    .assess-box.ok h4 { color: var(--good); }
+    .assess-box.gap h4 { color: var(--later); }
+    .assess-box.flag h4 { color: var(--bad); }
+    .assess-box ul { margin: 0; padding-left: 18px; }
+    .assess-box li { margin: 2px 0; }
+    .reason-panel { margin: 10px 0 4px; padding: 12px; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bad-soft); }
+    .reason-panel .reason-title { font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+    .reason-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    .reason-chip {
+      border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
+      border-radius: 999px; padding: 5px 11px; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    .reason-chip.on { background: var(--bad); border-color: var(--bad); color: #fff; }
+    .reason-panel input[type="text"] {
+      width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: var(--card); color: var(--text); font: inherit; margin-bottom: 8px;
+    }
+    .reason-saved { margin-top: 8px; font-size: 13px; color: var(--bad); }
+    .closed-badge { color: var(--subtle); background: var(--surface-2); }
+    .job-card.is-closed .job-title { text-decoration: line-through; opacity: .7; }
+    .job-card.is-closed { opacity: .85; }
+    .job-card.leaving { opacity: 0.35; transform: scale(0.992); }
+
+    .card-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .job-title {
+      font-size: 16.5px;
+      font-weight: 700;
+      color: var(--text);
+      text-decoration: none;
+      letter-spacing: -0.01em;
+    }
+    .job-title:hover { color: var(--accent); text-decoration: underline; }
+
+    .job-sub {
+      font-size: 13px;
+      color: var(--muted);
+      margin-top: 3px;
+    }
+
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+    }
+
+    .pill {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      white-space: nowrap;
+    }
+    .pill.star { background: var(--star-soft); color: var(--star); border-color: transparent; }
+    .pill.tier { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+    .pill.cv { color: var(--text); }
+
+    .job-note {
+      font-size: 13.5px;
+      color: var(--text);
+      opacity: 0.92;
+    }
+
+    .user-note-box {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .user-note-box textarea {
+      width: 100%;
+      min-height: 58px;
+      resize: vertical;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-family: inherit;
+      font-size: 13px;
+      outline: none;
+    }
+    .user-note-box textarea:focus { border-color: var(--accent); }
+    .user-note-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .user-note-saved {
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted);
+      background: var(--surface-2);
+      border-left: 3px solid var(--accent);
+      border-radius: 6px;
+      padding: 6px 10px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .card-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+    }
+
+    .meta-line {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      font-size: 12px;
+      color: var(--subtle);
+    }
+
+    .note-link {
+      border: 0;
+      background: transparent;
+      color: var(--accent);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 0;
+      cursor: pointer;
+    }
+    .note-link:hover { text-decoration: underline; }
+
+    .triage-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .triage-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 11px;
+      min-height: 34px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: all 0.14s ease;
+    }
+    .triage-btn:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .triage-btn.active[data-status="suitable"] {
+      background: var(--good-soft); border-color: var(--good); color: var(--good);
+    }
+    .triage-btn.active[data-status="later"] {
+      background: var(--later-soft); border-color: var(--later); color: var(--later);
+    }
+    .triage-btn.active[data-status="rejected"] {
+      background: var(--bad-soft); border-color: var(--bad); color: var(--bad);
+    }
+    .triage-btn.active[data-status="applied"] {
+      background: var(--applied-soft); border-color: var(--applied); color: var(--applied);
+    }
+
+    .runs-list {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .run-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .run-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .must-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .empty-state {
+      background: var(--card);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius);
+      padding: 36px 20px;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      gap: 12px;
+      background: var(--card);
+      color: var(--text);
+      border: 1px solid var(--border-strong);
+      border-radius: 12px;
+      padding: 11px 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.22);
+      font-size: 13px;
+    }
+    .toast.show { display: flex; }
+    .toast button {
+      border: 0;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 12px;
+      padding: 5px 10px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    .pill.due { background: var(--surface-2); color: var(--muted); }
+    .pill.due.today { background: var(--later-soft); color: var(--later); border-color: transparent; }
+    .pill.due.over { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
+    .due-strip {
+      display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+      margin-bottom: 12px; padding: 10px 14px; border-radius: 12px;
+      background: var(--bad-soft); color: var(--bad); font-size: 13px; font-weight: 600;
+    }
+    .due-strip.only-today { background: var(--later-soft); color: var(--later); }
+    .follow-box {
+      margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border);
+      border-radius: 10px; background: var(--surface-2); font-size: 13px;
+    }
+    .follow-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .follow-row input[type="date"] {
+      font: inherit; padding: 5px 8px; border-radius: 8px;
+      border: 1px solid var(--border-strong); background: var(--card); color: var(--text);
+    }
+    .follow-hint { margin-top: 6px; color: var(--subtle); font-size: 12px; }
+    .btn-export { margin-left: auto; }
+    .where-intro { color: var(--muted); font-size: 13px; margin-bottom: 12px; }
+    .where-list { display: grid; gap: 12px; }
+    .where-card {
+      background: var(--card); border: 1px solid var(--border); border-radius: var(--radius);
+      box-shadow: var(--shadow); padding: 14px 16px;
+    }
+    .where-card h3 { margin: 0 0 4px; font-size: 16px; }
+    .where-why { color: var(--muted); font-size: 13px; margin-bottom: 10px; }
+    .where-links { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+    .where-links a {
+      font-size: 13px; font-weight: 600; text-decoration: none; color: var(--accent);
+      background: var(--accent-soft); padding: 5px 10px; border-radius: 999px;
+    }
+    .where-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
+    .where-checked { font-size: 12px; color: var(--subtle); }
+    .where-checked.stale { color: var(--later); font-weight: 600; }
+    .hidden { display: none !important; }
+
+    @media (max-width: 720px) {
+      .topbar-inner { padding: 12px 14px 8px; }
+      .main { padding: 14px 14px 84px; }
+      .card-foot { align-items: stretch; }
+      .triage-bar {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+      }
+      .triage-btn { min-height: 40px; }
+      .filter-meta { width: 100%; margin-left: 0; justify-content: space-between; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="header-row">
+        <div class="brand">
+          <h1>Вакансии</h1>
+          <div class="subtitle">Ежедневный поиск вакансий</div>
+        </div>
+        <div class="header-controls">
+          <div class="sync-pill" id="syncPill" title="Состояние синхронизации с data/jobs.json">
+            <span class="sync-dot"></span>
+            <span id="syncText">Синхронизировано</span>
+          </div>
+          <div class="segmented" role="group" aria-label="Тема оформления">
+            <button type="button" data-theme-btn="system" onclick="setTheme('system')">Авто</button>
+            <button type="button" data-theme-btn="light" onclick="setTheme('light')">Светлая</button>
+            <button type="button" data-theme-btn="dark" onclick="setTheme('dark')">Тёмная</button>
+          </div>
+          <button type="button" class="btn-ghost" onclick="loadData(true)">Обновить</button>
+          <button type="button" class="btn-ghost" onclick="logout()">Выйти</button>
+        </div>
+      </div>
+
+      <nav class="tabs-bar" id="tabsBar" aria-label="Разделы"></nav>
+    </div>
+  </header>
+
+  <main class="main">
+    <section id="jobsSection">
+      <div class="filters-card">
+        <div class="search-wrap">
+          <input id="qInput" type="search" placeholder="Поиск по должности, компании, стране, заметке, оценке, причине отказа..." oninput="onFilterChange()" />
+          <span class="kbd-hint">/</span>
+        </div>
+        <select id="tierFilter" onchange="onFilterChange()">
+          <option value="">Все Tier</option>
+          <option value="1">Tier 1 · Германия</option>
+          <option value="2">Tier 2 · NL / ES / PT</option>
+          <option value="3">Tier 3 · ЕС / Remote</option>
+          <option value="4">Tier 4 · UK / CH</option>
+        </select>
+        <select id="roleFilter" onchange="onFilterChange()">
+          <option value="">Все роли</option>
+          <option value="cpo">CPO</option>
+          <option value="head_product">Head of Product</option>
+          <option value="product_director">Product Director</option>
+          <option value="group_pm">Group PM</option>
+          <option value="senior_pm">Senior PM</option>
+        </select>
+        <select id="sortOrder" onchange="onFilterChange()">
+          <option value="priority">По приоритету</option>
+          <option value="newest">Сначала свежие</option>
+          <option value="company">По компании</option>
+          <option value="score">По баллу</option>
+          <option value="due">По сроку</option>
+        </select>
+        <button type="button" class="chip-toggle" id="btnMandatory" onclick="toggleChip('mandatory')">★ Обязательные</button>
+        <div class="filter-meta">
+          <span id="visibleCounter">Показано 0</span>
+          <button type="button" class="btn-ghost btn-export" onclick="exportCsv()">⬇ Выгрузить CSV</button>
+          <button type="button" class="note-link hidden" id="btnResetFilters" onclick="resetFilters()">Сбросить</button>
+        </div>
+      </div>
+
+      <div id="dueStrip"></div>
+      <div class="jobs-list" id="jobsList"></div>
+    </section>
+
+    <section id="whereSection" class="hidden">
+      <div class="where-intro">Сайты, которые ежедневный поиск не обходит. Загляните сами, отметьте «Смотрел» — отметка общая для телефона и компьютера. Через 7 дней сайт подсветится.</div>
+      <div class="where-list" id="whereList"></div>
+    </section>
+
+    <section id="runsSection" class="hidden">
+      <div class="runs-list" id="runsList"></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span id="toastMsg"></span>
+    <button type="button" id="toastUndoBtn" class="hidden" onclick="undoLastAction()">Отменить</button>
+  </div>
+
+  <script>
+    const THEME_KEY = "job_tracker_theme";
+    const STATUS_TABS = [
+      { id: "new", label: "Новые" },
+      { id: "suitable", label: "Подходящие" },
+      { id: "later", label: "На потом" },
+      { id: "applied", label: "Откликнулся" },
+      { id: "rejected", label: "Не подходящие" },
+      { id: "closed", label: "Закрытые" },
+      { id: "all", label: "Все" },
+      { id: "where", label: "Где ещё смотреть" },
+      { id: "runs", label: "История запусков" },
+    ];
+    const STATUS_LABELS = {
+      new: "Новые",
+      suitable: "Подходящие",
+      later: "На потом",
+      applied: "Откликнулся",
+      rejected: "Не подходящие",
+    };
+    const REASONS = [
+      ["local_language", "Нужен местный язык"],
+      ["company_too_big", "Компания слишком большая"],
+      ["wrong_role", "Не та роль"],
+      ["wrong_country", "Не та страна"],
+      ["wrong_industry", "Не та отрасль"],
+      ["closed", "Вакансия закрыта"],
+      ["other", "Другое"],
+    ];
+    const REASON_LABELS = Object.fromEntries(REASONS);
+    const VERDICT_LABELS = { apply: "откликаться", caution: "с оговорками", skip: "пропустить" };
+    const ROLE_LABELS = {
+      cpo: "CPO",
+      head_product: "Head of Product",
+      product_director: "Product Director",
+      group_pm: "Group PM",
+      senior_pm: "Senior PM",
+    };
+    const ROLE_ORDER = { cpo: 0, head_product: 1, product_director: 2, group_pm: 3, senior_pm: 4 };
+
+    let state = {
+      jobs: [],
+      runs: [],
+      companies: [],
+      where: [],
+      openFollow: new Set(),
+      activeTab: "new",
+      mandatoryOnly: false,
+      openNotes: new Set(),
+      openDetails: new Set(),
+      reasonDraft: null, // { docId, reasons: Set, text }
+      lastUndo: null,
+      toastTimer: null,
+    };
+
+    function applyTheme(mode) {
+      const root = document.documentElement;
+      if (mode === "light" || mode === "dark") {
+        root.setAttribute("data-theme", mode);
+      } else {
+        root.removeAttribute("data-theme");
+      }
+      document.querySelectorAll("[data-theme-btn]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.themeBtn === mode);
+      });
+    }
+
+    function setTheme(mode) {
+      localStorage.setItem(THEME_KEY, mode);
+      applyTheme(mode);
+    }
+
+    function setSyncState(kind, text) {
+      const pill = document.getElementById("syncPill");
+      const label = document.getElementById("syncText");
+      pill.className = "sync-pill" + (kind ? " " + kind : "");
+      label.textContent = text;
+    }
+
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (ch) => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;",
+      }[ch]));
+    }
+
+    function safeUrl(raw) {
+      try {
+        const u = new URL(String(raw || ""));
+        if (u.protocol === "http:" || u.protocol === "https:") return u.href;
+      } catch (_) {}
+      return "#";
+    }
+
+    function isMandatory(job) {
+      return String(job.note || "").includes("★ обязательная компания");
+    }
+
+    function extractResumeTag(note) {
+      const m = String(note || "").match(/Резюме:\s*[«"]?([A-Za-zА-Яа-я]+)[»"]?/);
+      return m ? m[1] : "";
+    }
+
+    function showToast(msg, undoPayload = null) {
+      const toast = document.getElementById("toast");
+      const msgEl = document.getElementById("toastMsg");
+      const undoBtn = document.getElementById("toastUndoBtn");
+      msgEl.textContent = msg;
+      state.lastUndo = undoPayload;
+      undoBtn.classList.toggle("hidden", !undoPayload);
+      toast.classList.add("show");
+      if (state.toastTimer) clearTimeout(state.toastTimer);
+      state.toastTimer = setTimeout(() => {
+        toast.classList.remove("show");
+        state.lastUndo = null;
+      }, 5000);
+    }
+
+    async function logout() {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } finally {
+        window.location.href = "/login";
+      }
+    }
+
+    async function loadData(manual = false) {
+      setSyncState("busy", manual ? "Обновляю..." : "Загрузка...");
+      try {
+        const res = await fetch("/api/data", { cache: "no-store" });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.jobs = Array.isArray(data.jobs) ? data.jobs : [];
+        state.runs = Array.isArray(data.runs) ? data.runs : [];
+        state.companies = Array.isArray(data.companies) ? data.companies : [];
+        state.where = Array.isArray(data.where) ? data.where : [];
+        setSyncState("", "Синхронизировано");
+        render();
+        if (manual) showToast("Данные обновлены");
+      } catch (err) {
+        setSyncState("err", "Ошибка загрузки");
+        showToast(`Не удалось загрузить данные: ${err.message}`);
+      }
+    }
+
+    function switchTab(tabId) {
+      state.reasonDraft = null;
+      state.activeTab = tabId;
+      render();
+    }
+
+    function toggleChip(which) {
+      if (which === "mandatory") state.mandatoryOnly = !state.mandatoryOnly;
+      render();
+    }
+
+    function onFilterChange() {
+      renderJobs();
+      renderFilterMeta();
+    }
+
+    function resetFilters() {
+      document.getElementById("qInput").value = "";
+      document.getElementById("tierFilter").value = "";
+      document.getElementById("roleFilter").value = "";
+      document.getElementById("sortOrder").value = "priority";
+      state.mandatoryOnly = false;
+      render();
+    }
+
+    function todayIso() {
+      return new Date().toISOString().slice(0, 10); // UTC, как в скриптах и на сервере
+    }
+
+    function addDaysIso(iso, n) {
+      return new Date(Date.parse(iso + "T00:00:00Z") + n * 86400000).toISOString().slice(0, 10);
+    }
+
+    function daysBetween(fromIso, toIso) {
+      return Math.round((Date.parse(toIso + "T00:00:00Z") - Date.parse(fromIso + "T00:00:00Z")) / 86400000);
+    }
+
+    function plural(n, one, few, many) {
+      const m10 = n % 10, m100 = n % 100;
+      if (m10 === 1 && m100 !== 11) return one;
+      if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+      return many;
+    }
+
+    const MONTHS = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+    function fmtDate(iso) {
+      const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ""));
+      return m ? `${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}` : String(iso || "");
+    }
+
+    // Сколько дней до срока: <0 просрочено, 0 сегодня; null — срок не показываем.
+    function followDelta(job) {
+      if (!job.follow_up || job.closed || (job.status || "new") === "rejected") return null;
+      return daysBetween(todayIso(), job.follow_up);
+    }
+
+    function reasonText(job) {
+      const parts = (job.reject_reasons || []).map((c) => REASON_LABELS[c] || c);
+      if (job.reject_text) parts.push(job.reject_text);
+      return parts.join("; ");
+    }
+
+    function searchExtras(job) {
+      const a = job.assessment || {};
+      return [a.summary, ...(a.strengths || []), ...(a.gaps || []), ...(a.red_flags || []), reasonText(job)];
+    }
+
+    function getFilteredJobs() {
+      const q = document.getElementById("qInput").value.trim().toLowerCase();
+      const tier = document.getElementById("tierFilter").value;
+      const role = document.getElementById("roleFilter").value;
+      const sortBy = document.getElementById("sortOrder").value;
+
+      const list = state.jobs.filter((job) => {
+        const st = job.status || "new";
+        const pendingHere = state.reasonDraft && state.reasonDraft.docId === job.doc_id;
+        if (state.activeTab === "closed") {
+          if (!job.closed) return false;
+        } else if (state.activeTab !== "all" && state.activeTab !== "runs" && !pendingHere) {
+          if (job.closed || st !== state.activeTab) return false;
+        }
+        if (tier && String(job.tier) !== tier) return false;
+        if (role && job.role !== role) return false;
+        if (state.mandatoryOnly && !isMandatory(job)) return false;
+        if (q) {
+          const hay = [
+            job.title, job.company, job.country, job.location,
+            job.industry, job.note, job.user_note, job.source,
+            ...searchExtras(job)
+          ].join(" ").toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+
+      list.sort((a, b) => {
+        if (sortBy === "newest") {
+          const da = a.posted || a.found || "";
+          const db = b.posted || b.found || "";
+          if (da !== db) return db.localeCompare(da);
+        } else if (sortBy === "score") {
+          const sa = a.assessment ? a.assessment.score : -1;
+          const sb = b.assessment ? b.assessment.score : -1;
+          if (sa !== sb) return sb - sa;
+        } else if (sortBy === "due") {
+          const fa = a.follow_up || "";
+          const fb = b.follow_up || "";
+          if (fa && !fb) return -1;
+          if (!fa && fb) return 1;
+          if (fa !== fb) return fa.localeCompare(fb);
+        } else if (sortBy === "company") {
+          const cmp = String(a.company || "").localeCompare(String(b.company || ""), "ru");
+          if (cmp !== 0) return cmp;
+        }
+        const ma = isMandatory(a) ? 0 : 1;
+        const mb = isMandatory(b) ? 0 : 1;
+        if (ma !== mb) return ma - mb;
+        const ta = Number(a.tier || 9);
+        const tb = Number(b.tier || 9);
+        if (ta !== tb) return ta - tb;
+        const ra = ROLE_ORDER[a.role] ?? 9;
+        const rb = ROLE_ORDER[b.role] ?? 9;
+        if (ra !== rb) return ra - rb;
+        return String(b.posted || "").localeCompare(String(a.posted || ""));
+      });
+
+      return list;
+    }
+
+    function csvCell(value) {
+      let text = value === null || value === undefined ? "" : String(value);
+      if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+      return '"' + text.replace(/"/g, '""') + '"';
+    }
+
+    function exportCsv() {
+      const list = getFilteredJobs();
+      const header = ["Должность", "Компания", "Страна", "Город", "Формат", "Роль", "Tier", "Статус", "Балл", "Совет",
+        "Напомнить", "Ссылка", "Источник", "Опубликовано", "Найдено", "Заметка", "Ваша заметка", "Причины отказа", "Закрыта"];
+      const rows = list.map((j) => [
+        j.title, j.company, j.country, j.location, j.format, ROLE_LABELS[j.role] || j.role, j.tier,
+        STATUS_LABELS[j.status || "new"] || j.status,
+        j.assessment && typeof j.assessment.score === "number" ? j.assessment.score : "",
+        j.assessment ? (VERDICT_LABELS[j.assessment.verdict] || "") : "",
+        j.follow_up || "", j.url, j.source, j.posted, j.found, j.note, j.user_note, reasonText(j), j.closed || "",
+      ]);
+      const csv = "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n";
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `vakansii-${state.activeTab}-${todayIso()}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Выгружено строк: ${list.length}`);
+    }
+
+    function followBadgeHtml(job) {
+      const d = followDelta(job);
+      if (d === null) return "";
+      if (d < 0) return `<span class="pill due over">⏰ Просрочено ${-d} ${plural(-d, "день", "дня", "дней")}</span>`;
+      if (d === 0) return `<span class="pill due today">⏰ Напомнить: сегодня</span>`;
+      return `<span class="pill due">⏰ Напомнить: ${esc(fmtDate(job.follow_up))}</span>`;
+    }
+
+    function followEditorHtml(job) {
+      if (!state.openFollow.has(job.doc_id)) return "";
+      const id = esc(job.doc_id);
+      return `
+        <div class="follow-box">
+          <div class="follow-row">
+            <input type="date" id="fu-input-${id}" value="${esc(job.follow_up || "")}" onchange="setFollowFromInput('${id}')">
+            <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 3)">+3 дня</button>
+            <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 7)">+7 дней</button>
+            <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 14)">+14 дней</button>
+            ${job.follow_up ? `<button type="button" class="btn-ghost" onclick="saveFollow('${id}', null)">Убрать срок</button>` : ""}
+          </div>
+          <div class="follow-hint">Ставится сам на +7 дней, когда вы нажимаете «✈ Отклик».</div>
+        </div>`;
+    }
+
+    function toggleFollow(docId) {
+      if (state.openFollow.has(docId)) state.openFollow.delete(docId); else state.openFollow.add(docId);
+      renderJobs();
+    }
+
+    function setFollowDays(docId, n) {
+      saveFollow(docId, addDaysIso(todayIso(), n));
+    }
+
+    function setFollowFromInput(docId) {
+      const v = document.getElementById(`fu-input-${docId}`)?.value;
+      if (v) saveFollow(docId, v);
+    }
+
+    function syncFollow(job, updated) {
+      for (const k of ["follow_up", "follow_up_auto"]) {
+        if (k in updated) job[k] = updated[k]; else delete job[k];
+      }
+    }
+
+    async function saveFollow(docId, date) {
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      setSyncState("busy", "Сохраняю срок...");
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/follow-up`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ date }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        syncFollow(job, await res.json());
+        state.openFollow.delete(docId);
+        render();
+        setSyncState("", "Сохранено");
+        showToast(date ? `Напомнить: ${fmtDate(date)}` : "Срок убран");
+      } catch (err) {
+        setSyncState("err", "Ошибка сохранения");
+        showToast(`Ошибка сохранения срока: ${err.message}`);
+      }
+    }
+
+    function renderDueStrip() {
+      let over = 0, today = 0;
+      for (const j of state.jobs) {
+        const d = followDelta(j);
+        if (d === null) continue;
+        if (d < 0) over += 1; else if (d === 0) today += 1;
+      }
+      const el = document.getElementById("dueStrip");
+      if (!over && !today) { el.innerHTML = ""; return; }
+      const parts = [];
+      if (over) parts.push(`${over} просрочено`);
+      if (today) parts.push(`${today} на сегодня`);
+      el.innerHTML = `<div class="due-strip ${over ? "" : "only-today"}"><span>⏰ ${parts.join(", ")}</span><button type="button" class="note-link" onclick="showDue()">Показать</button></div>`;
+    }
+
+    function showDue() {
+      state.reasonDraft = null;
+      state.activeTab = "all";
+      document.getElementById("sortOrder").value = "due";
+      render();
+    }
+
+    function whereStale(site) {
+      return !site.checked || daysBetween(site.checked, todayIso()) >= 7;
+    }
+
+    function renderWhere() {
+      const container = document.getElementById("whereList");
+      if (!state.where.length) {
+        container.innerHTML = `<div class="empty-state">Список сайтов пока пуст.</div>`;
+        return;
+      }
+      container.innerHTML = state.where.map((site) => {
+        let label = "ещё не смотрели";
+        if (site.checked) {
+          const d = daysBetween(site.checked, todayIso());
+          label = d <= 0 ? "Смотрел: сегодня" : `Смотрел: ${d} ${plural(d, "день", "дня", "дней")} назад`;
+        }
+        const links = (site.links || []).map((l) =>
+          `<a href="${esc(safeUrl(l.url))}" target="_blank" rel="noopener noreferrer">${esc(l.label)} ↗</a>`).join("");
+        return `
+          <article class="where-card">
+            <h3>${esc(site.name)}</h3>
+            <div class="where-why">${esc(site.why)}</div>
+            <div class="where-links">${links}</div>
+            <div class="where-foot">
+              <span class="where-checked ${whereStale(site) ? "stale" : ""}">${esc(label)}</span>
+              <button type="button" class="btn-ghost" onclick="markWhere('${esc(site.id)}')">✓ Смотрел сегодня</button>
+            </div>
+          </article>`;
+      }).join("");
+    }
+
+    async function postWhere(siteId, date) {
+      const res = await fetch(`/api/where/${encodeURIComponent(siteId)}/checked`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ date }),
+      });
+      if (res.status === 401) { window.location.href = "/login"; return null; }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    }
+
+    async function markWhere(siteId, date = todayIso(), undo = true) {
+      const site = state.where.find((w) => w.id === siteId);
+      if (!site) return;
+      const prevChecked = site.checked || null;
+      setSyncState("busy", "Сохраняю...");
+      try {
+        const updated = await postWhere(siteId, date);
+        if (!updated) return;
+        if ("checked" in updated) site.checked = updated.checked; else delete site.checked;
+        render();
+        setSyncState("", "Сохранено");
+        showToast(date ? `«${site.name}»: отмечено` : `«${site.name}»: отметка снята`,
+          undo ? { siteId, prevChecked } : null);
+      } catch (err) {
+        setSyncState("err", "Ошибка сохранения");
+        showToast(`Ошибка сохранения отметки: ${err.message}`);
+      }
+    }
+
+    function renderTabs() {
+      const counts = {
+        new: 0, suitable: 0, later: 0, applied: 0, rejected: 0, closed: 0,
+        all: state.jobs.length,
+        runs: state.runs.length,
+        where: state.where.filter(whereStale).length,
+      };
+      for (const j of state.jobs) {
+        const st = j.status || "new";
+        if (j.closed) { counts.closed += 1; continue; }
+        if (Object.prototype.hasOwnProperty.call(counts, st)) counts[st] += 1;
+      }
+
+      document.getElementById("tabsBar").innerHTML = STATUS_TABS.map((t) => `
+        <button type="button" class="tab-btn ${state.activeTab === t.id ? "active" : ""}" onclick="switchTab('${t.id}')">
+          <span>${esc(t.label)}</span>
+          <span class="tab-count">${counts[t.id] ?? 0}</span>
+        </button>
+      `).join("");
+    }
+
+    function renderFilterMeta() {
+      const hasFilters = Boolean(
+        document.getElementById("qInput").value.trim() ||
+        document.getElementById("tierFilter").value ||
+        document.getElementById("roleFilter").value ||
+        state.mandatoryOnly
+      );
+      document.getElementById("btnMandatory").classList.toggle("active", state.mandatoryOnly);
+      document.getElementById("btnResetFilters").classList.toggle("hidden", !hasFilters);
+    }
+
+    function fmtDM(iso) {
+      const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso || ""));
+      return m ? `${m[2]}.${m[1]}` : String(iso || "");
+    }
+
+    function assessmentHtml(job) {
+      const a = job.assessment;
+      if (!a || typeof a.score !== "number") return "";
+      const verdict = ["apply", "caution", "skip"].includes(a.verdict) ? a.verdict : "caution";
+      const open = state.openDetails.has(job.doc_id);
+      const list = (items) => (Array.isArray(items) && items.length)
+        ? `<ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="assess-summary">—</div>`;
+      return `
+        <div class="assess-row">
+          <span class="score-badge ${verdict}">${esc(a.score)} · ${esc(VERDICT_LABELS[verdict])}</span>
+          <span class="assess-summary">${esc(a.summary || "")}</span>
+          <button type="button" class="note-link" onclick="toggleDetails('${esc(job.doc_id)}')">${open ? "Свернуть ▴" : "Подробнее ▾"}</button>
+        </div>
+        ${open ? `
+          <div class="assess-details">
+            <div class="assess-box ok"><h4>Совпадает</h4>${list(a.strengths)}</div>
+            <div class="assess-box gap"><h4>Не хватает</h4>${list(a.gaps)}</div>
+            <div class="assess-box flag"><h4>Красные флаги</h4>${list(a.red_flags)}</div>
+          </div>` : ""}
+      `;
+    }
+
+    function reasonHtml(job) {
+      const draft = state.reasonDraft && state.reasonDraft.docId === job.doc_id ? state.reasonDraft : null;
+      if (draft) {
+        const id = esc(job.doc_id);
+        return `
+          <div class="reason-panel">
+            <div class="reason-title">Почему не подходит? (по желанию)</div>
+            <div class="reason-chips">
+              ${REASONS.map(([code, label]) => `
+                <button type="button" class="reason-chip ${draft.reasons.has(code) ? "on" : ""}" onclick="toggleReason('${code}')">${esc(label)}</button>
+              `).join("")}
+            </div>
+            <input type="text" id="reason-text-${id}" maxlength="300" placeholder="Своими словами (необязательно)" value="${esc(draft.text)}" oninput="state.reasonDraft.text = this.value">
+            <div class="user-note-actions">
+              <button type="button" class="btn-ghost" onclick="saveReason()">Сохранить причину</button>
+              <button type="button" class="btn-ghost" onclick="closeReason()">Пропустить</button>
+            </div>
+          </div>`;
+      }
+      if ((job.status || "new") === "rejected" && ((job.reject_reasons && job.reject_reasons.length) || job.reject_text)) {
+        const parts = (job.reject_reasons || []).map((c) => REASON_LABELS[c] || c);
+        if (job.reject_text) parts.push(job.reject_text);
+        return `<div class="reason-saved">Причина: ${esc(parts.join("; "))} · <button type="button" class="note-link" onclick="openReason('${esc(job.doc_id)}')">изменить</button></div>`;
+      }
+      return "";
+    }
+
+    function toggleDetails(docId) {
+      if (state.openDetails.has(docId)) state.openDetails.delete(docId); else state.openDetails.add(docId);
+      renderJobs();
+    }
+
+    function openReason(docId) {
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      state.reasonDraft = { docId, reasons: new Set(job.reject_reasons || []), text: job.reject_text || "" };
+      render();
+    }
+
+    function toggleReason(code) {
+      if (!state.reasonDraft) return;
+      const r = state.reasonDraft.reasons;
+      if (r.has(code)) r.delete(code); else r.add(code);
+      renderJobs();
+    }
+
+    function closeReason() {
+      state.reasonDraft = null;
+      render();
+    }
+
+    async function saveReason() {
+      const draft = state.reasonDraft;
+      if (!draft) return;
+      const job = state.jobs.find((j) => j.doc_id === draft.docId);
+      if (!job) return;
+      setSyncState("busy", "Сохраняю причину...");
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(draft.docId)}/reject-reason`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reasons: [...draft.reasons], text: draft.text }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const updated = await res.json();
+        for (const k of ["reject_reasons", "reject_text", "reject_changed"]) {
+          if (k in updated) job[k] = updated[k]; else delete job[k];
+        }
+        state.reasonDraft = null;
+        render();
+        setSyncState("", "Сохранено");
+        showToast("Причина сохранена");
+      } catch (err) {
+        setSyncState("err", "Ошибка сохранения");
+        showToast(`Ошибка сохранения причины: ${err.message}`);
+      }
+    }
+
+    function renderJobs() {
+      const list = getFilteredJobs();
+      const totalInTab = state.activeTab === "all"
+        ? state.jobs.length
+        : state.activeTab === "closed"
+          ? state.jobs.filter((j) => j.closed).length
+          : state.jobs.filter((j) => !j.closed && (j.status || "new") === state.activeTab).length;
+      document.getElementById("visibleCounter").textContent = `Показано ${list.length} из ${totalInTab}`;
+
+      const container = document.getElementById("jobsList");
+      if (!list.length) {
+        container.innerHTML = `<div class="empty-state">В этой вкладке пока пусто по выбранным фильтрам.</div>`;
+        return;
+      }
+
+      container.innerHTML = list.map((job) => {
+        const st = job.status || "new";
+        const mandatory = isMandatory(job);
+        const resumeTag = extractResumeTag(job.note);
+        const noteOpen = state.openNotes.has(job.doc_id);
+        const btn = (targetStatus, label) => `
+          <button type="button"
+            class="triage-btn ${st === targetStatus ? "active" : ""}"
+            data-status="${targetStatus}"
+            onclick="changeStatus('${esc(job.doc_id)}', '${targetStatus}')">
+            ${label}
+          </button>
+        `;
+
+        const isClosed = Boolean(job.closed);
+        return `
+          <article class="job-card ${mandatory ? "mandatory" : ""} ${isClosed ? "is-closed" : ""}" id="card-${esc(job.doc_id)}">
+            <div class="card-top">
+              <div>
+                <a class="job-title" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">${esc(job.title)}</a>
+                <div class="job-sub">${esc(job.company)} · ${esc(job.location || job.country)}${job.format ? " · " + esc(job.format) : ""}${job.industry ? " · " + esc(job.industry) : ""}</div>
+              </div>
+              <div class="pills">
+                ${isClosed ? `<span class="pill closed-badge">Закрыта ${esc(fmtDM(job.closed))}${st === "applied" ? " · вы откликались" : ""}</span>` : ""}
+                ${followBadgeHtml(job)}
+                ${mandatory ? '<span class="pill star">★ Обязательная</span>' : ""}
+                <span class="pill tier">Tier ${esc(job.tier)}</span>
+                <span class="pill">${esc(ROLE_LABELS[job.role] || job.role)}</span>
+                ${resumeTag ? `<span class="pill cv">CV: ${esc(resumeTag)}</span>` : ""}
+              </div>
+            </div>
+
+            ${assessmentHtml(job)}
+            <div class="job-note">${esc(job.note)}</div>
+            ${reasonHtml(job)}
+            ${followEditorHtml(job)}
+
+            ${noteOpen ? `
+              <div class="user-note-box">
+                <textarea id="note-input-${esc(job.doc_id)}" placeholder="Личная заметка (контакты, мысли по отклику, причина пропуска)...">${esc(job.user_note || "")}</textarea>
+                <div class="user-note-actions">
+                  <button type="button" class="btn-ghost" onclick="saveNote('${esc(job.doc_id)}')">Сохранить заметку</button>
+                </div>
+              </div>
+            ` : (job.user_note ? `<div class="user-note-saved">${esc(job.user_note)}</div>` : "")}
+
+            <div class="card-foot">
+              <div class="meta-line">
+                <span>Источник: ${esc(job.source)}</span>
+                <span>Опубл.: ${esc(job.posted || "н/д")}</span>
+                <span>Найдено: ${esc(job.found)}</span>
+                <button type="button" class="note-link" onclick="toggleNote('${esc(job.doc_id)}')">
+                  ${noteOpen ? "Скрыть заметку" : (job.user_note ? "Изменить заметку" : "+ Личная заметка")}
+                </button>
+                <button type="button" class="note-link" onclick="toggleFollow('${esc(job.doc_id)}')">⏰ Срок</button>
+              </div>
+              <div class="triage-bar">
+                ${btn("suitable", "✓ Подходит")}
+                ${btn("later", "◷ На потом")}
+                ${btn("rejected", "✕ Не подходит")}
+                ${btn("applied", "✈ Отклик")}
+              </div>
+            </div>
+          </article>
+        `;
+      }).join("");
+    }
+
+    function renderRuns() {
+      const runs = [...state.runs].reverse();
+      const container = document.getElementById("runsList");
+      if (!runs.length) {
+        container.innerHTML = `<div class="empty-state">Запусков пока нет.</div>`;
+        return;
+      }
+      container.innerHTML = runs.map((run) => {
+        const mustParts = String(run.must_checked || "")
+          .split(";")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        const failed = Array.isArray(run.sources_failed) && run.sources_failed.length
+          ? `<div class="subtitle" style="margin-top:8px">Недоступные источники: ${esc(run.sources_failed.join(", "))}</div>`
+          : "";
+        return `
+          <article class="run-card">
+            <div class="run-head">
+              <strong>${esc(run.date)}</strong>
+              <div class="pills">
+                <span class="pill tier">Новых: ${esc(run.new_count ?? 0)}</span>
+                <span class="pill">${esc(run.linkedin || "")}</span>
+              </div>
+            </div>
+            <div class="job-note">${esc(run.summary || "")}</div>
+            ${mustParts.length ? `<div class="must-tags">${mustParts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}
+            ${failed}
+          </article>
+        `;
+      }).join("");
+    }
+
+    function render() {
+      const isRuns = state.activeTab === "runs";
+      const isWhere = state.activeTab === "where";
+      document.getElementById("jobsSection").classList.toggle("hidden", isRuns || isWhere);
+      document.getElementById("whereSection").classList.toggle("hidden", !isWhere);
+      document.getElementById("runsSection").classList.toggle("hidden", !isRuns);
+      renderTabs();
+      renderFilterMeta();
+      if (isRuns) {
+        renderRuns();
+      } else if (isWhere) {
+        renderWhere();
+      } else {
+        renderDueStrip();
+        renderJobs();
+      }
+    }
+
+    async function changeStatus(docId, clickedStatus) {
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      const prevStatus = job.status || "new";
+      const nextStatus = prevStatus === clickedStatus ? "new" : clickedStatus;
+
+      const askReason = nextStatus === "rejected" && prevStatus !== "rejected";
+      if (state.reasonDraft && state.reasonDraft.docId !== docId) state.reasonDraft = null;
+      if (askReason) state.reasonDraft = { docId, reasons: new Set(), text: "" };
+      else if (state.reasonDraft && state.reasonDraft.docId === docId) state.reasonDraft = null;
+
+      if (!askReason && state.activeTab !== "all" && state.activeTab !== nextStatus) {
+        const card = document.getElementById(`card-${docId}`);
+        if (card) card.classList.add("leaving");
+      }
+
+      job.status = nextStatus;
+      setSyncState("busy", "Сохраняю...");
+
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/status`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ status: nextStatus }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const updated = await res.json();
+        Object.assign(job, updated);
+        syncFollow(job, updated);
+        setSyncState("", "Сохранено");
+        render();
+        showToast(
+          `Перемещено в «${STATUS_LABELS[nextStatus] || nextStatus}»`,
+          { docId, prevStatus }
+        );
+      } catch (err) {
+        if (askReason) state.reasonDraft = null;
+        job.status = prevStatus;
+        setSyncState("err", "Ошибка сохранения");
+        render();
+        showToast(`Ошибка сохранения статуса: ${err.message}`);
+      }
+    }
+
+    async function undoLastAction() {
+      if (!state.lastUndo) return;
+      const payload = state.lastUndo;
+      state.lastUndo = null;
+      document.getElementById("toast").classList.remove("show");
+      if (payload.siteId) {
+        await markWhere(payload.siteId, payload.prevChecked, false);
+        return;
+      }
+      const { docId, prevStatus } = payload;
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      job.status = "__undo__";
+      await changeStatus(docId, prevStatus);
+    }
+
+    function toggleNote(docId) {
+      if (state.openNotes.has(docId)) {
+        state.openNotes.delete(docId);
+        renderJobs();
+      } else {
+        state.openNotes.add(docId);
+        renderJobs();
+        document.getElementById(`note-input-${docId}`)?.focus();
+      }
+    }
+
+    async function saveNote(docId) {
+      const input = document.getElementById(`note-input-${docId}`);
+      if (!input) return;
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      setSyncState("busy", "Сохраняю заметку...");
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/note`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ user_note: input.value, mode: "set" }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const updated = await res.json();
+        job.user_note = updated.user_note;
+        job.user_note_changed = updated.user_note_changed;
+        state.openNotes.delete(docId);
+        renderJobs();
+        setSyncState("", "Сохранено");
+        showToast("Заметка сохранена");
+      } catch (err) {
+        setSyncState("err", "Ошибка сохранения");
+        showToast(`Ошибка сохранения заметки: ${err.message}`);
+      }
+    }
+
+    document.addEventListener("keydown", (e) => {
+      const activeTag = document.activeElement?.tagName;
+      if (e.key === "/" && activeTag !== "INPUT" && activeTag !== "TEXTAREA") {
+        e.preventDefault();
+        document.getElementById("qInput").focus();
+      } else if (e.key === "Escape" && document.activeElement === document.getElementById("qInput")) {
+        document.getElementById("qInput").value = "";
+        document.getElementById("qInput").blur();
+        onFilterChange();
+      }
+    });
+
+    applyTheme(localStorage.getItem(THEME_KEY) || "system");
+    loadData(false);
+  </script>
+</body>
+</html>

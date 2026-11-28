@@ -1,0 +1,65 @@
+[
+  {
+    "id": "linkedin-manual",
+    "name": "LinkedIn — ручной поиск за 24 часа",
+    "why": "Главный источник, но ежедневный поиск видит только алерты и поисковик. Свежие вакансии за сутки здесь видны сразу и полностью.",
+    "links": [
+      {
+        "label": "Head of Product",
+        "url": "https://www.linkedin.com/jobs/search/?keywords=Head%20of%20Product&f_TPR=r86400&sortBy=DD"
+      },
+      {
+        "label": "Group Product Manager",
+        "url": "https://www.linkedin.com/jobs/search/?keywords=Group%20Product%20Manager&f_TPR=r86400&sortBy=DD"
+      },
+      {
+        "label": "Senior Product Manager",
+        "url": "https://www.linkedin.com/jobs/search/?keywords=Senior%20Product%20Manager&f_TPR=r86400&sortBy=DD"
+      }
+    ]
+  },
+  {
+    "id": "relocate-me",
+    "name": "Relocate.me",
+    "why": "Вакансии с помощью в переезде; в ежедневный поиск не входит.",
+    "links": [
+      {
+        "label": "Вакансии",
+        "url": "https://relocate.me/international-jobs"
+      }
+    ]
+  },
+  {
+    "id": "welcome-to-the-jungle",
+    "name": "Welcome to the Jungle",
+    "why": "Европейские продуктовые компании и стартапы, у многих нет вакансий на других площадках.",
+    "links": [
+      {
+        "label": "Вакансии",
+        "url": "https://www.welcometothejungle.com/en/jobs"
+      }
+    ]
+  },
+  {
+    "id": "eures",
+    "name": "EURES",
+    "why": "Официальный портал занятости ЕС: вакансии работодателей, которых нет на коммерческих сайтах.",
+    "links": [
+      {
+        "label": "Поиск вакансий",
+        "url": "https://europa.eu/eures/portal/jv-se/search?lang=en"
+      }
+    ]
+  },
+  {
+    "id": "wellfound",
+    "name": "Wellfound",
+    "why": "Вакансии стартапов; часть позиций публикуется только здесь.",
+    "links": [
+      {
+        "label": "Product Manager",
+        "url": "https://wellfound.com/role/product-manager"
+      }
+    ]
+  }
+]

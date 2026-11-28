@@ -1,0 +1,452 @@
+#!/usr/bin/env python3
+"""Deterministic tracker CLI for the Job-Search automation.
+
+Handles search-window calculation, deduplication against data/jobs.json,
+appending validated jobs, and recording daily run metadata in data/runs.json.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = REPO_ROOT / "data"
+JOBS_PATH = DATA_DIR / "jobs.json"
+COMPANIES_PATH = DATA_DIR / "companies.json"
+RUNS_PATH = DATA_DIR / "runs.json"
+
+ALLOWED_ROLES = {"cpo", "head_product", "product_director", "group_pm", "senior_pm"}
+ALLOWED_FORMATS = {"офис", "гибрид", "удалённо", "релокация"}
+ALLOWED_VERDICTS = {"apply", "caution", "skip"}
+REJECT_REASON_LABELS = {
+    "local_language": "нужен местный язык",
+    "company_too_big": "компания слишком большая",
+    "wrong_role": "не та роль",
+    "wrong_country": "не та страна",
+    "wrong_industry": "не та отрасль",
+    "closed": "вакансия закрыта",
+    "other": "другое",
+}
+LIST_LIMITS = {"strengths": 4, "gaps": 4, "red_flags": 3}
+
+
+def today_utc() -> date:
+    """Return current date in UTC."""
+    return datetime.now(timezone.utc).date()
+
+
+def load_json(path: Path) -> list[dict[str, Any]]:
+    """Load a JSON list from disk, returning [] if missing."""
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, list):
+        raise ValueError(f"Expected JSON list in {path}")
+    return data
+
+
+def save_json(path: Path, data: list[dict[str, Any]]) -> None:
+    """Write a JSON list with stable formatting."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+
+
+def normalize_url(url: str) -> str:
+    """Normalize URL for reliable deduplication."""
+    raw = url.strip().rstrip("/")
+    parsed = urlparse(raw)
+    if "linkedin.com" in parsed.netloc and "/jobs/view/" in parsed.path:
+        match = re.search(r"/jobs/view/(\d+)", parsed.path)
+        if match:
+            return f"https://www.linkedin.com/jobs/view/{match.group(1)}"
+    return f"{parsed.scheme}://{parsed.netloc}{parsed.path}".lower()
+
+
+def normalize_pair(company: str, title: str) -> tuple[str, str]:
+    """Normalize (company, title) pair for deduplication."""
+    clean = lambda s: re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s.lower())).strip()
+    return clean(company), clean(title)
+
+
+def compute_window(ref_date: date | None = None) -> dict[str, Any]:
+    """Compute search window and one-time expansion flags from runs.json and companies.json."""
+    now_date = ref_date or today_utc()
+    runs = load_json(RUNS_PATH)
+    companies = load_json(COMPANIES_PATH)
+
+    if not runs:
+        base_start = now_date - timedelta(days=30)
+    else:
+        latest_str = max(r["date"] for r in runs if r.get("date"))
+        latest_date = date.fromisoformat(latest_str)
+        base_start = latest_date - timedelta(days=2)
+
+    checked_history = " ".join(str(r.get("must_checked", "")) for r in runs).lower()
+    new_must_companies = [
+        c["name"]
+        for c in companies
+        if c.get("must_check") and c["name"].lower() not in checked_history
+    ]
+
+    since_start = datetime(base_start.year, base_start.month, base_start.day, tzinfo=timezone.utc)
+
+    return {
+        "today": now_date.isoformat(),
+        "default_since": base_start.isoformat(),
+        # seconds from default_since 00:00 UTC until now (for fetch_linkedin_guest.py --seconds)
+        "window_seconds": max(0, int((datetime.now(timezone.utc) - since_start).total_seconds())),
+        "new_must_companies": new_must_companies,
+    }
+
+
+def dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Filter out candidates already present in jobs.json or duplicated within the batch."""
+    existing = load_json(JOBS_PATH)
+    seen_urls = {normalize_url(j["url"]) for j in existing if j.get("url")}
+    seen_pairs = {
+        normalize_pair(j.get("company", ""), j.get("title", ""))
+        for j in existing
+        if j.get("company") and j.get("title")
+    }
+
+    unique: list[dict[str, Any]] = []
+    for item in candidates:
+        url = item.get("url", "")
+        company = item.get("company", "")
+        title = item.get("title", "")
+        norm_u = normalize_url(url) if url else ""
+        norm_p = normalize_pair(company, title)
+
+        if norm_u and norm_u in seen_urls:
+            continue
+        if company and title and norm_p in seen_pairs:
+            continue
+
+        if norm_u:
+            seen_urls.add(norm_u)
+        if company and title:
+            seen_pairs.add(norm_p)
+        unique.append(item)
+
+    return unique
+
+
+def _clean_list(value: Any, field: str, limit: int) -> list[str]:
+    if value in (None, ""):
+        return []
+    if not isinstance(value, list) or not all(isinstance(x, str) for x in value):
+        raise ValueError(f"assessment.{field} must be a list of strings")
+    return [x.strip()[:300] for x in value if x.strip()][:limit]
+
+
+def validate_assessment(raw: Any) -> dict[str, Any]:
+    """Validate an assessment object and return a clean copy (raises ValueError)."""
+    if not isinstance(raw, dict):
+        raise ValueError("assessment must be an object")
+    score = raw.get("score")
+    if isinstance(score, bool) or not isinstance(score, int) or not 0 <= score <= 100:
+        raise ValueError(f"assessment.score must be an integer 0-100, got {score!r}")
+    verdict = raw.get("verdict")
+    if verdict not in ALLOWED_VERDICTS:
+        raise ValueError(f"assessment.verdict must be one of {sorted(ALLOWED_VERDICTS)}, got {verdict!r}")
+    summary = raw.get("summary")
+    if not isinstance(summary, str) or not summary.strip():
+        raise ValueError("assessment.summary must be a non-empty string")
+    clean: dict[str, Any] = {"score": score, "verdict": verdict, "summary": summary.strip()[:300]}
+    for field, limit in LIST_LIMITS.items():
+        clean[field] = _clean_list(raw.get(field), field, limit)
+    clean["assessed"] = str(raw.get("assessed") or today_utc().isoformat())
+    return clean
+
+
+def assess_jobs(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Merge assessment objects into existing jobs by doc_id (all-or-nothing)."""
+    jobs = load_json(JOBS_PATH)
+    by_id = {j.get("doc_id"): j for j in jobs}
+    unknown = [i.get("doc_id") for i in items if i.get("doc_id") not in by_id]
+    if unknown:
+        raise ValueError(f"Unknown doc_id(s): {unknown}")
+    cleaned = [(i["doc_id"], validate_assessment(i.get("assessment"))) for i in items]
+    for doc_id, assessment in cleaned:
+        by_id[doc_id]["assessment"] = assessment
+    save_json(JOBS_PATH, jobs)
+    return {"assessed_count": len(cleaned)}
+
+
+def rejections_summary(limit: int = 15) -> str:
+    """Compact text summary of rejected jobs, to feed the screening step."""
+    rejected = [j for j in load_json(JOBS_PATH) if j.get("status") == "rejected"]
+    counts: dict[str, int] = {}
+    for j in rejected:
+        for code in j.get("reject_reasons") or []:
+            counts[code] = counts.get(code, 0) + 1
+    lines = [f"Rejected: {len(rejected)}"]
+    if counts:
+        lines.append("By reason: " + ", ".join(
+            f"{code} ({REJECT_REASON_LABELS.get(code, code)}) x{n}"
+            for code, n in sorted(counts.items(), key=lambda kv: -kv[1])
+        ))
+    else:
+        lines.append("By reason: no coded reasons yet")
+    lines.append("Recent (company | title | country | reasons | why):")
+    recent = sorted(rejected, key=lambda j: j.get("status_changed", ""), reverse=True)[:limit]
+    for j in recent:
+        codes = ",".join(j.get("reject_reasons") or []) or "-"
+        why = (j.get("reject_text") or j.get("user_note") or "").replace("\n", " ").strip()[:120] or "-"
+        lines.append(f"{j.get('company', '')} | {j.get('title', '')} | {j.get('country', '')} | {codes} | {why}")
+    return "\n".join(lines)
+
+
+def set_closed(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Mark jobs closed / suspected closed / open. Item: {doc_id, state: closed|suspect|open|unknown}.
+
+    suspect -> closed_suspect=today; a second suspect on a later day -> closed.
+    open -> clears closed and closed_suspect. unknown -> only updates closed_checked.
+    """
+    jobs = load_json(JOBS_PATH)
+    by_id = {j.get("doc_id"): j for j in jobs}
+    unknown_ids = [i.get("doc_id") for i in items if i.get("doc_id") not in by_id]
+    if unknown_ids:
+        raise ValueError(f"Unknown doc_id(s): {unknown_ids}")
+    today = today_utc().isoformat()
+    newly_closed: list[str] = []
+    suspects: list[str] = []
+    for item in items:
+        job = by_id[item["doc_id"]]
+        state = item.get("state")
+        if state not in ("closed", "suspect", "open", "unknown"):
+            raise ValueError(f"Invalid state {state!r} for {item['doc_id']}")
+        job["closed_checked"] = today
+        if state == "open":
+            job.pop("closed", None)
+            job.pop("closed_suspect", None)
+        elif state in ("closed", "suspect") and not job.get("closed"):
+            first = job.get("closed_suspect")
+            if state == "closed" or (first and first < today):
+                job["closed"] = first or today
+                job.pop("closed_suspect", None)
+                newly_closed.append(job["doc_id"])
+            else:
+                job["closed_suspect"] = today
+                suspects.append(job["doc_id"])
+    save_json(JOBS_PATH, jobs)
+    return {"closed": newly_closed, "suspect": suspects}
+
+
+def slugify(text: str) -> str:
+    """Create a lowercase a-z0-9- slug."""
+    slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+    return slug[:64] or "job"
+
+
+def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    """Deduplicate, validate, and append new jobs to data/jobs.json."""
+    unique = dedupe_candidates(candidates)
+    existing = load_json(JOBS_PATH)
+    existing_ids = {j.get("doc_id") for j in existing}
+    found_date = today_utc().isoformat()
+
+    added: list[dict[str, Any]] = []
+    warnings: list[str] = []
+    for item in unique:
+        for req in ("title", "company", "country", "tier", "role", "url", "source", "note"):
+            if req not in item or item[req] in ("", None):
+                raise ValueError(f"Missing required field '{req}' in job: {item}")
+
+        if item["role"] not in ALLOWED_ROLES:
+            raise ValueError(f"Invalid role '{item['role']}'; expected one of {ALLOWED_ROLES}")
+        if item.get("format") and item["format"] not in ALLOWED_FORMATS:
+            raise ValueError(f"Invalid format '{item['format']}'")
+
+        if item.get("doc_id") and not re.fullmatch(r"[a-z0-9-]{1,80}", str(item["doc_id"])):
+            raise ValueError(f"Invalid doc_id '{item['doc_id']}': use a-z0-9- only")
+        doc_id = item.get("doc_id") or slugify(f"{item['company']}-{item['title']}-{item['country']}")
+        base_id = doc_id
+        counter = 2
+        while doc_id in existing_ids:
+            doc_id = f"{base_id}-{counter}"
+            counter += 1
+        existing_ids.add(doc_id)
+
+        record = {
+            "doc_id": doc_id,
+            "title": item["title"],
+            "company": item["company"],
+            "country": item["country"],
+            "tier": int(item["tier"]),
+            "location": item.get("location", ""),
+            "format": item.get("format", "офис"),
+            "role": item["role"],
+            **({"industry": item["industry"]} if item.get("industry") else {}),
+            "url": item["url"],
+            "source": item["source"],
+            **({"posted": item["posted"]} if item.get("posted") else {}),
+            "found": item.get("found", found_date),
+            "status": "new",
+            "note": item["note"],
+        }
+        if item.get("assessment") is not None:
+            try:
+                record["assessment"] = validate_assessment(item["assessment"])
+            except ValueError as exc:  # a bad assessment must not lose the whole run
+                warnings.append(f"Assessment dropped for {doc_id}: {exc}")
+        else:
+            warnings.append(f"No assessment: {doc_id}")
+        existing.append(record)
+        added.append(record)
+
+    save_json(JOBS_PATH, existing)
+    result: dict[str, Any] = {"added_count": len(added), "added": [r["doc_id"] for r in added], "skipped_duplicates": len(candidates) - len(added)}
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+_NAME_TAILS = {"io", "com", "ai", "ltd", "limited", "llc", "inc", "gmbh", "ab", "plc"}
+
+
+def company_key(name: str) -> str:
+    """Name for duplicate checks: «Example.io», «Example Ltd» and «Example» are one company."""
+    words = normalize_pair(re.sub(r"\(.*?\)", " ", name), "")[0].split()
+    while len(words) > 1 and words[-1] in _NAME_TAILS:
+        words.pop()
+    return " ".join(words)
+
+
+def add_companies(items: list[dict[str, Any]]) -> dict[str, Any]:
+    """Append new employers to data/companies.json (regular pool, ATS not checked yet)."""
+    if not isinstance(items, list):
+        raise ValueError("Expected a JSON list of companies")
+    companies = load_json(COMPANIES_PATH)
+    names = {company_key(str(c.get("name", ""))) for c in companies}
+    ids = {c.get("doc_id") for c in companies}
+    added: list[str] = []
+    skipped: list[dict[str, str]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            skipped.append({"name": str(item), "reason": "not an object"})
+            continue
+        name = str(item.get("name") or "").strip()
+        country = str(item.get("country") or "").strip()
+        reason = ""
+        if not name or not country:
+            reason = "name and country are required"
+        elif company_key(name) in names:
+            reason = "already listed"
+        elif re.search(r"\bclient\b|\(via ", name, re.I):
+            reason = "agency client row"
+        if reason:
+            skipped.append({"name": name, "reason": reason})
+            continue
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:64] or "company"
+        doc_id, counter = base, 2
+        while doc_id in ids:
+            doc_id, counter = f"{base}-{counter}", counter + 1
+        record: dict[str, Any] = {"doc_id": doc_id, "name": name}
+        for key in ("careers_url", "industry"):
+            if item.get(key):
+                record[key] = str(item[key]).strip()
+        record.update(country=country, must_check=False, added=today_utc().isoformat())
+        if item.get("source_job"):
+            record["source_job"] = str(item["source_job"])
+        companies.append(record)
+        names.add(company_key(name))
+        ids.add(doc_id)
+        added.append(name)
+    if added:
+        save_json(COMPANIES_PATH, companies)
+    return {"added": added, "skipped": skipped}
+
+
+def record_run(run_data: dict[str, Any]) -> dict[str, Any]:
+    """Insert or update a run entry in data/runs.json for a given date."""
+    runs = load_json(RUNS_PATH)
+    run_date = run_data.get("date") or today_utc().isoformat()
+    run_data["date"] = run_date
+    run_data["doc_id"] = run_date
+
+    for idx, existing in enumerate(runs):
+        if existing.get("date") == run_date:
+            merged = {**existing, **run_data}
+            if "new_count" in existing and "new_count" in run_data:
+                merged["new_count"] = int(existing["new_count"]) + int(run_data["new_count"])
+            runs[idx] = merged
+            save_json(RUNS_PATH, runs)
+            return merged
+
+    runs.append(run_data)
+    save_json(RUNS_PATH, runs)
+    return run_data
+
+
+def read_input_json(file_arg: str | None) -> Any:
+    """Read JSON from a file path or stdin."""
+    if file_arg and file_arg != "-":
+        return json.loads(Path(file_arg).read_text(encoding="utf-8"))
+    return json.loads(sys.stdin.read())
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Job-Search tracker CLI")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("window", help="Compute search window")
+
+    p_dedupe = sub.add_parser("dedupe", help="Filter out already-known jobs")
+    p_dedupe.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    p_add = sub.add_parser("add-jobs", help="Validate and append new jobs")
+    p_add.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    p_comp = sub.add_parser(
+        "add-companies", help="Append new employers: [{name, country, careers_url, industry, source_job}]"
+    )
+    p_comp.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    p_assess = sub.add_parser("assess", help="Merge assessments into existing jobs: [{doc_id, assessment}]")
+    p_assess.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    p_rej = sub.add_parser("rejections", help="Compact summary of rejected jobs and reasons")
+    p_rej.add_argument("--limit", type=int, default=15)
+
+    p_closed = sub.add_parser("closed", help="Record closed-check results: [{doc_id, state}]")
+    p_closed.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    p_run = sub.add_parser("record-run", help="Record or update daily run metadata")
+    p_run.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
+
+    args = parser.parse_args()
+
+    if args.cmd == "window":
+        print(json.dumps(compute_window(), ensure_ascii=False, indent=2))
+    elif args.cmd == "dedupe":
+        items = read_input_json(args.input)
+        print(json.dumps(dedupe_candidates(items), ensure_ascii=False, indent=2))
+    elif args.cmd == "add-jobs":
+        items = read_input_json(args.input)
+        print(json.dumps(validate_and_add_jobs(items), ensure_ascii=False, indent=2))
+    elif args.cmd == "add-companies":
+        print(json.dumps(add_companies(read_input_json(args.input)), ensure_ascii=False, indent=2))
+    elif args.cmd == "assess":
+        print(json.dumps(assess_jobs(read_input_json(args.input)), ensure_ascii=False, indent=2))
+    elif args.cmd == "rejections":
+        print(rejections_summary(args.limit))
+    elif args.cmd == "closed":
+        print(json.dumps(set_closed(read_input_json(args.input)), ensure_ascii=False, indent=2))
+    elif args.cmd == "record-run":
+        item = read_input_json(args.input)
+        print(json.dumps(record_run(item), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

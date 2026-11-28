@@ -1,0 +1,38 @@
+name: Проверки main
+
+# Saves Actions minutes: data commits can reach main often. A push runs the checks only when code or
+# workflows change; everything else is covered by one daily run.
+on:
+  push:
+    branches: [main]
+    paths: ["**.py", "**.yml", "**.yaml", ".github/**", "web/**"]
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Проверки файлов
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Установить разбор YAML
+        run: pip install --disable-pip-version-check pyyaml==6.0.2
+
+      - name: Маркеры конфликта, большие файлы, Python, JSON, CSV, YAML
+        env:
+          BEFORE: ${{ github.event.before }}
+        # the daily run looks at the commits of the last 26 hours
+        run: BASE_SHA="${BEFORE:-$(git rev-list -1 --before='26 hours ago' HEAD)}" python3 -I .github/checks/check.py
