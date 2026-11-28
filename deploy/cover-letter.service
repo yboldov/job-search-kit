@@ -1,0 +1,21 @@
+[Unit]
+Description=Cover letter worker (one OpenClaw model call per request)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I -B /opt/sites/Job-Search/scripts/cover_letter_worker.py
+TimeoutStartSec=15min
+Nice=10
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/jobtracker/letters
+MemoryMax=512M
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes

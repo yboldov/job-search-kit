@@ -718,6 +718,30 @@
     .where-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: space-between; }
     .where-checked { font-size: 12px; color: var(--subtle); }
     .where-checked.stale { color: var(--later); font-weight: 600; }
+
+    .cl-box { margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); font-size: 13px; }
+    .cl-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+    .cl-close { border: 0; background: none; color: var(--subtle); font-size: 18px; cursor: pointer; padding: 2px 6px; }
+    .cl-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+    .cl-lbl { width: 52px; color: var(--muted); }
+    .cl-seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+    .cl-seg button { font: inherit; border: 0; background: transparent; color: var(--muted); padding: 7px 11px; cursor: pointer; }
+    .cl-seg button + button { border-left: 1px solid var(--border); }
+    .cl-seg button.on { background: var(--accent); color: #fff; font-weight: 600; }
+    .cl-input, .cl-text, .cl-desc { width: 100%; box-sizing: border-box; font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); }
+    .cl-text { min-height: 240px; line-height: 1.5; resize: vertical; margin-top: 8px; }
+    .cl-desc { min-height: 90px; margin-top: 6px; }
+    .cl-details { margin: 4px 0 8px; color: var(--muted); }
+    .cl-details summary { cursor: pointer; }
+    .cl-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+    .cl-btn { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--card); color: var(--text); cursor: pointer; }
+    .cl-btn.pri { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .cl-btn.done { background: var(--applied, #2e9e6b); border-color: var(--applied, #2e9e6b); color: #fff; }
+    .cl-btn:disabled { opacity: .6; cursor: default; }
+    .cl-hint { color: var(--subtle); font-size: 12px; }
+    .cl-err { color: var(--rejected, #d6455d); font-size: 13px; margin-top: 8px; }
+    .cl-spin { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--border-strong); border-top-color: var(--accent); border-radius: 50%; animation: cl-rot 0.8s linear infinite; vertical-align: -2px; margin-right: 6px; }
+    @keyframes cl-rot { to { transform: rotate(360deg); } }
     .hidden { display: none !important; }
 
     @media (max-width: 720px) {
@@ -879,6 +903,7 @@
       rulesMsg: "",
       mandatoryOnly: false,
       openNotes: new Set(),
+      letters: {},
       openDetails: new Set(),
       reasonDraft: null, // { docId, reasons: Set, text }
       lastUndo: null,
@@ -934,6 +959,188 @@
     function extractResumeTag(note) {
       const m = String(note || "").match(/Резюме:\s*[«"]?([A-Za-zА-Яа-я]+)[»"]?/);
       return m ? m[1] : "";
+    }
+
+    // ---------- Cover letter («✉ Письмо») ----------
+    const LETTER_PREFS_KEY = "jobtracker.letterPrefs";
+    const LETTER_POLL_MS = 2500;
+    const LETTER_TIMEOUT_MS = 240000;
+
+
+    function letterPrefs() {
+      let saved = {};
+      try { saved = JSON.parse(localStorage.getItem(LETTER_PREFS_KEY) || "{}"); } catch (e) { /* no storage */ }
+      return { lang: saved.lang === "ru" ? "ru" : "en", tone: ["formal", "neutral", "informal"].includes(saved.tone) ? saved.tone : "neutral",
+               length: saved.length === "long" ? "long" : "short" };
+    }
+
+    function letterState(docId) {
+      if (!state.letters[docId]) {
+        const job = state.jobs.find((j) => j.doc_id === docId);
+        const prefs = letterPrefs();
+        const saved = job && job.cover_letter;
+        state.letters[docId] = {
+          open: false, busy: false, error: "", copied: false, saveNote: "",
+          lang: saved?.lang || prefs.lang, tone: saved?.tone || prefs.tone, length: saved?.length || prefs.length,
+          emphasis: saved?.emphasis || "", description: "",
+        };
+      }
+      return state.letters[docId];
+    }
+
+    function letterButtonHtml(job) {
+      const has = job.cover_letter && job.cover_letter.text;
+      const busy = state.letters[job.doc_id]?.busy;
+      return `<button type="button" class="triage-btn ${has ? "active" : ""}" data-status="letter"
+        onclick="toggleLetter('${esc(job.doc_id)}')">${busy ? "⏳ Пишу…" : (has ? "✉ Письмо ✓" : "✉ Письмо")}</button>`;
+    }
+
+    function segHtml(docId, field, options) {
+      const st = letterState(docId);
+      return `<span class="cl-seg">${options.map(([v, label]) =>
+        `<button type="button" class="${st[field] === v ? "on" : ""}" onclick="setLetterOpt('${esc(docId)}','${field}','${v}')">${label}</button>`).join("")}</span>`;
+    }
+
+    function letterPanelHtml(job) {
+      const id = job.doc_id;
+      const st = state.letters[id];
+      if (!st || !st.open) return "";
+      const saved = job.cover_letter;
+      const when = saved?.generated ? new Date(saved.generated).toLocaleString("ru-RU", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+      const names = { ru: "Русский", en: "English", formal: "Формальный", neutral: "Нейтральный", informal: "Свободный", short: "коротко", long: "подробно" };
+      const text = st.draft !== undefined ? st.draft : (saved?.text || "");
+      return `
+        <div class="cl-box" id="cl-${esc(id)}">
+          <div class="cl-head"><span>✉ Сопроводительное письмо</span><button type="button" class="cl-close" title="Закрыть" onclick="toggleLetter('${esc(id)}')">✕</button></div>
+          <div class="cl-row"><span class="cl-lbl">Язык</span>${segHtml(id, "lang", [["ru", "Русский"], ["en", "English"]])}</div>
+          <div class="cl-row"><span class="cl-lbl">Тон</span>${segHtml(id, "tone", [["formal", "Формальный"], ["neutral", "Нейтральный"], ["informal", "Свободный"]])}</div>
+          <div class="cl-row"><span class="cl-lbl">Длина</span>${segHtml(id, "length", [["short", "Коротко"], ["long", "Подробно"]])}</div>
+          <input class="cl-input" id="cl-emph-${esc(id)}" maxlength="300" value="${esc(st.emphasis)}"
+            oninput="state.letters['${esc(id)}'].emphasis = this.value"
+            placeholder="Что подчеркнуть (необязательно): например, опыт запуска продуктов">
+          <details class="cl-details" ${st.description ? "open" : ""}>
+            <summary>Вставить описание вакансии (если письмо вышло общим)</summary>
+            <textarea class="cl-desc" id="cl-desc-${esc(id)}" maxlength="8000" placeholder="Текст вакансии. Если пусто, сайт сам попробует прочитать его по ссылке"
+              oninput="state.letters['${esc(id)}'].description = this.value">${esc(st.description)}</textarea>
+          </details>
+          <div class="cl-actions">
+            <button type="button" class="cl-btn pri" ${st.busy ? "disabled" : ""} onclick="generateLetter('${esc(id)}')">
+              ${st.busy ? '<span class="cl-spin"></span>Пишу…' : (text ? "Переписать" : "Написать")}</button>
+            <span class="cl-hint">${st.busy ? "обычно 20–60 секунд" : "модель terra"}</span>
+          </div>
+          ${st.error ? `<div class="cl-err">${esc(st.error)}</div>` : ""}
+          ${text ? `
+            <div class="cl-hint" style="margin-top:10px">${esc([names[saved?.lang], names[saved?.tone], names[saved?.length], saved?.resume ? "резюме " + saved.resume : "", saved?.described === false ? "без описания вакансии" : "", when].filter(Boolean).join(" · "))}</div>
+            <textarea class="cl-text" id="cl-text-${esc(id)}" oninput="onLetterEdit('${esc(id)}', this.value)">${esc(text)}</textarea>
+            <div class="cl-actions">
+              <button type="button" class="cl-btn ${st.copied ? "done" : "pri"}" id="cl-copy-${esc(id)}" onclick="copyLetter('${esc(id)}')">${st.copied ? "Скопировано ✓" : "Копировать"}</button>
+              <span class="cl-hint" id="cl-save-${esc(id)}">${esc(st.saveNote || "Правки сохраняются в карточке")}</span>
+            </div>` : ""}
+        </div>`;
+    }
+
+    function toggleLetter(docId) {
+      const st = letterState(docId);
+      st.open = !st.open;
+      renderJobs();
+    }
+
+    function setLetterOpt(docId, field, value) {
+      const st = letterState(docId);
+      st[field] = value;
+      try { localStorage.setItem(LETTER_PREFS_KEY, JSON.stringify({ lang: st.lang, tone: st.tone, length: st.length })); } catch (e) { /* no storage */ }
+      renderJobs();
+    }
+
+    async function generateLetter(docId) {
+      const st = letterState(docId);
+      if (st.busy) return;
+      const job0 = state.jobs.find((j) => j.doc_id === docId);
+      const text = st.draft ?? job0?.cover_letter?.text ?? "";
+      if (text && !confirm("Переписать письмо? Текущее будет заменено.")) return;
+      st.busy = true; st.error = ""; st.copied = false;
+      clearTimeout(letterSaveTimers[docId]);
+      renderJobs();
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/letter`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lang: st.lang, tone: st.tone, length: st.length, emphasis: st.emphasis, description: st.description }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        const started = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(started.error || `HTTP ${res.status}`);
+        const deadline = Date.now() + LETTER_TIMEOUT_MS;
+        let failures = 0;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, LETTER_POLL_MS));
+          let pr;
+          try { pr = await fetch(`/api/letter/${started.request_id}`); } catch (e) { if (++failures > 8) throw e; continue; }
+          if (pr.status === 401) { window.location.href = "/login"; return; }
+          const poll = await pr.json().catch(() => ({}));
+          if (poll.status === "done") {
+            const job = state.jobs.find((j) => j.doc_id === docId);
+            if (job) job.cover_letter = poll.cover_letter;
+            st.draft = undefined; st.saveNote = "";
+            st.busy = false; renderJobs();
+            return;
+          }
+          if (poll.status === "error") throw new Error(poll.error || "не получилось");
+          if (!pr.ok) throw new Error(poll.error || `HTTP ${pr.status}`);
+        }
+        throw new Error("Письмо не успело написаться за 4 минуты. Попробуйте ещё раз");
+      } catch (err) {
+        st.error = err.message;
+        st.busy = false; renderJobs();
+      }
+    }
+
+    async function copyLetter(docId) {
+      const st = letterState(docId);
+      const area = document.getElementById(`cl-text-${docId}`);
+      if (!area) return;
+      let ok = false;
+      try { await navigator.clipboard.writeText(area.value); ok = true; } catch (e) { /* fall back below */ }
+      if (!ok) { area.select(); try { ok = document.execCommand("copy"); } catch (e) { ok = false; } }
+      const btn = document.getElementById(`cl-copy-${docId}`);
+      if (!btn) return;
+      if (!ok) { btn.textContent = "Не вышло: выделите и скопируйте вручную"; return; }
+      st.copied = true;
+      btn.textContent = "Скопировано ✓"; btn.classList.remove("pri"); btn.classList.add("done");
+      setTimeout(() => {
+        st.copied = false;
+        const b = document.getElementById(`cl-copy-${docId}`);
+        if (b) { b.textContent = "Копировать"; b.classList.remove("done"); b.classList.add("pri"); }
+      }, 2000);
+    }
+
+    const letterSaveTimers = {};
+    function onLetterEdit(docId, value) {
+      const st = letterState(docId);
+      st.draft = value;
+      const hint = document.getElementById(`cl-save-${docId}`);
+      if (hint) hint.textContent = "Сохраняю…";
+      clearTimeout(letterSaveTimers[docId]);
+      letterSaveTimers[docId] = setTimeout(() => saveLetterEdit(docId), 1000);
+    }
+
+    async function saveLetterEdit(docId) {
+      const st = letterState(docId);
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job || st.draft === undefined) return;
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/letter/save`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: st.draft }),
+        });
+        if (res.status === 401) { window.location.href = "/login"; return; }
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const saved = await res.json();
+        if (!st.busy && job.cover_letter?.generated === saved.generated) job.cover_letter = saved;
+        st.saveNote = "Сохранено";
+      } catch (err) {
+        st.saveNote = `Не сохранилось: ${err.message}`;
+      }
+      const hint = document.getElementById(`cl-save-${docId}`);
+      if (hint) hint.textContent = st.saveNote;
     }
 
     function showToast(msg, undoPayload = null) {
@@ -1792,10 +1999,11 @@
         const isClosed = Boolean(job.closed);
         // Buttons follow the stage of the vacancy, not one fixed set.
         const tab = tabOfJob(job);
+        const letterBtn = letterButtonHtml(job);
         const actions = tab === "review"
-          ? `${btn("applied", "✈ Откликнулся")}${btn("later", "◷ На потом")}${btn("rejected", "✕ Не подходит")}`
+          ? `${btn("applied", "✈ Откликнулся")}${letterBtn}${btn("rejected", "✕ Не подходит")}${btn("later", "◷ На потом")}`
           : tab === "applied"
-            ? `${btn("new", "↩ Вернуть в разбор")}${btn("rejected", "✕ Отказ / не подходит")}`
+            ? `${btn("new", "↩ Вернуть в разбор")}${btn("rejected", "✕ Отказ / не подходит")}${letterBtn}`
             : isClosed ? "" : btn("new", "↩ Вернуть в разбор");
         return `
           <article class="job-card ${mandatory ? "mandatory" : ""} ${isClosed ? "is-closed" : ""}" id="card-${esc(job.doc_id)}">
@@ -1818,6 +2026,7 @@
             <div class="job-note">${esc(job.note)}</div>
             ${reasonHtml(job)}
             ${followEditorHtml(job)}
+            ${letterPanelHtml(job)}
 
             ${noteOpen ? `
               <div class="user-note-box">

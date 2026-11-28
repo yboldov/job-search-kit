@@ -1,0 +1,9 @@
+[Unit]
+Description=Cover letters: a request appeared in the queue
+
+[Path]
+PathExistsGlob=/var/lib/jobtracker/letters/req-*
+Unit=cover-letter.service
+
+[Install]
+WantedBy=multi-user.target
