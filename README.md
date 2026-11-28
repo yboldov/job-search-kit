@@ -23,6 +23,7 @@
 - `data/runs.json` — журнал ежедневных запусков.
 - `data/source-health.json` и `data/search-history/` появляются при работе: здоровье источников и прошлые версии настроек.
 - [scripts/tracker.py](scripts/tracker.py) — детерминированный CLI для расчёта окна поиска, дедупликации, валидации и записи вакансий/запусков без траты токенов LLM.
+- [scripts/cover_letter.py](scripts/cover_letter.py), [scripts/cover_letter_worker.py](scripts/cover_letter_worker.py), `deploy/` — сопроводительное письмо по кнопке «✉ Письмо» ([как работает](docs/server-setup.md#сопроводительные-письма-по-кнопке)).
 - `tests/` — тесты разбора Telegram-страниц и настроек на выдуманных примерах: `python3 -m unittest discover -s tests`.
 
 ## Архитектура

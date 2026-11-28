@@ -144,7 +144,8 @@ def build_markdown(jobs: list[dict[str, Any]], runs: list[dict[str, Any]]) -> st
 
 
 def build_html(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], companies: list[dict[str, Any]]) -> str:
-    sorted_jobs = sort_jobs(jobs)
+    # Cover letters stay on the server: the published page does not need them.
+    sorted_jobs = [{k: v for k, v in j.items() if k != "cover_letter"} for j in sort_jobs(jobs)]
     runs = [{**r, "summary": run_summary(r)} for r in map(normalize_run, runs)]
     payload = json.dumps(
         {"jobs": sorted_jobs, "runs": list(reversed(runs)), "companies": companies},

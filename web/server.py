@@ -39,12 +39,16 @@ HISTORY_DIR = DATA_DIR / "search-history"
 HISTORY_KEEP = 20
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from run_format import normalize_run  # noqa: E402
+import cover_letter  # noqa: E402
 import fetch_telegram  # noqa: E402
 import search_config  # noqa: E402
 
 INDEX_PATH = WEB_DIR / "index.html"
 LOGIN_PATH = WEB_DIR / "login.html"
 SESSION_SECRET_PATH = DATA_DIR / ".session_secret"
+# Cover letters: the site only drops requests here; a host worker (scripts/cover_letter_worker.py) calls the model.
+LETTER_QUEUE = Path(os.environ.get("JOB_SEARCH_LETTER_QUEUE", "/var/lib/jobtracker/letters"))
+LETTER_MAX_PENDING = 5
 
 ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
@@ -67,6 +71,9 @@ NOTE_RE = re.compile(r"^/api/jobs/([^/]+)/note$")
 REASON_RE = re.compile(r"^/api/jobs/([^/]+)/reject-reason$")
 FOLLOWUP_RE = re.compile(r"^/api/jobs/([^/]+)/follow-up$")
 SEARCH_RE = re.compile(r"^/api/search/(save|rules|restore)$")
+LETTER_RE = re.compile(r"^/api/jobs/([^/]+)/letter$")
+LETTER_SAVE_RE = re.compile(r"^/api/jobs/([^/]+)/letter/save$")
+LETTER_POLL_RE = re.compile(r"^/api/letter/([a-f0-9]{16,32})$")
 WHERE_RE = re.compile(r"^/api/where/([^/]+)/checked$")
 FOLLOW_UP_DAYS = 7
 REJECT_REASON_CODES = (
@@ -653,6 +660,14 @@ class TrackerHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, fetch_telegram.check_channel(raw))  # network call, no DATA_LOCK held
             return
 
+        poll = LETTER_POLL_RE.match(path)
+        if poll:
+            if not self._is_authenticated():
+                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
+                return
+            self._handle_letter_poll(poll.group(1))
+            return
+
         self._send_error_json(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_POST(self) -> None:  # noqa: N802
@@ -699,6 +714,16 @@ class TrackerHandler(BaseHTTPRequestHandler):
         followup_match = FOLLOWUP_RE.match(path)
         if followup_match:
             self._handle_follow_up(unquote(followup_match.group(1)))
+            return
+
+        letter_match = LETTER_RE.match(path)
+        if letter_match:
+            self._handle_letter_request(unquote(letter_match.group(1)))
+            return
+
+        letter_save = LETTER_SAVE_RE.match(path)
+        if letter_save:
+            self._handle_letter_save(unquote(letter_save.group(1)))
             return
 
         where_match = WHERE_RE.match(path)
@@ -993,6 +1018,105 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
         maybe_auto_commit(f"Update follow-up date: {doc_id}")
         self._send_json(HTTPStatus.OK, updated_job)
+
+    def _handle_letter_request(self, doc_id: str) -> None:
+        try:
+            body = self._read_json_body()
+            opts = cover_letter.clean_options(body)
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        with DATA_LOCK:
+            if not any(j.get("doc_id") == doc_id for j in read_json_list(JOBS_PATH)):
+                self._send_error_json(HTTPStatus.NOT_FOUND, f"Job '{doc_id}' not found")
+                return
+        if not LETTER_QUEUE.is_dir():
+            self._send_error_json(HTTPStatus.SERVICE_UNAVAILABLE, "Письма на этом сервере пока не подключены")
+            return
+        try:
+            pending = sum(1 for p in LETTER_QUEUE.iterdir() if p.name.startswith("req-"))
+            if pending >= LETTER_MAX_PENDING:
+                self._send_error_json(HTTPStatus.TOO_MANY_REQUESTS, "Уже пишутся другие письма, подождите минуту")
+                return
+            rid = secrets.token_hex(12)
+            tmp = LETTER_QUEUE / f".req-{rid}.tmp"
+            tmp.write_text(json.dumps({"doc_id": doc_id, **opts}, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, LETTER_QUEUE / f"req-{rid}.json")  # the worker only sees finished files
+        except OSError as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Не удалось поставить письмо в очередь: {exc}")
+            return
+        self._send_json(HTTPStatus.ACCEPTED, {"request_id": rid})
+
+    def _handle_letter_poll(self, rid: str) -> None:
+        res_path = LETTER_QUEUE / f"res-{rid}.json"
+        if not res_path.is_file():
+            self._send_json(HTTPStatus.OK, {"status": "pending"})
+            return
+        try:
+            res = json.loads(res_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            self._send_json(HTTPStatus.OK, {"status": "pending"})
+            return
+        if not isinstance(res, dict) or not res.get("ok"):
+            error = str(res.get("error") or "не получилось") if isinstance(res, dict) else "не получилось"
+            res_path.unlink(missing_ok=True)
+            self._send_json(HTTPStatus.OK, {"status": "error", "error": error[:300]})
+            return
+        letter = {
+            "text": str(res.get("letter") or "")[: cover_letter.MAX_LETTER],
+            "lang": res.get("lang"), "tone": res.get("tone"), "length": res.get("length"),
+            "emphasis": str(res.get("emphasis") or "")[: cover_letter.MAX_EMPHASIS],
+            "resume": str(res.get("resume") or "")[:10],
+            "described": bool(res.get("description")),
+            "generated": utc_now_iso(), "edited": False,
+        }
+        doc_id = str(res.get("doc_id") or "")
+        try:
+            with DATA_LOCK:
+                jobs = read_json_list(JOBS_PATH)
+                job = next((j for j in jobs if j.get("doc_id") == doc_id), None)
+                if job is None:
+                    self._send_error_json(HTTPStatus.NOT_FOUND, f"Job '{doc_id}' not found")
+                    return
+                job["cover_letter"] = letter
+                atomic_write_json(JOBS_PATH, jobs)
+        except Exception as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save letter: {exc}")
+            return
+        res_path.unlink(missing_ok=True)
+        maybe_auto_commit(f"Cover letter: {doc_id}")
+        self._send_json(HTTPStatus.OK, {"status": "done", "doc_id": doc_id, "cover_letter": letter})
+
+    def _handle_letter_save(self, doc_id: str) -> None:
+        try:
+            body = self._read_json_body()
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        text = body.get("text")
+        if not isinstance(text, str) or len(text) > cover_letter.MAX_LETTER:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, "Текст письма слишком длинный или не строка")
+            return
+        updated: dict[str, Any] | None = None
+        try:
+            with DATA_LOCK:
+                jobs = read_json_list(JOBS_PATH)
+                for job in jobs:
+                    if job.get("doc_id") == doc_id and isinstance(job.get("cover_letter"), dict):
+                        if text.strip() != job["cover_letter"].get("text", "").strip():
+                            job["cover_letter"]["text"] = text
+                            job["cover_letter"]["edited"] = True
+                        updated = job["cover_letter"]
+                        break
+                if updated is None:
+                    self._send_error_json(HTTPStatus.NOT_FOUND, "Письма для этой вакансии нет")
+                    return
+                atomic_write_json(JOBS_PATH, jobs)
+        except Exception as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save letter: {exc}")
+            return
+        maybe_auto_commit(f"Cover letter edited: {doc_id}")
+        self._send_json(HTTPStatus.OK, updated)
 
     def _handle_where_checked(self, site_id: str) -> None:
         try:
