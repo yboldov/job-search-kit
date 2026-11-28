@@ -6,7 +6,7 @@ Usage:
   python3 scripts/check_closed.py --dry-run  # only print, change nothing
   python3 scripts/check_closed.py --doc-id ID [--doc-id ID2]  # check named jobs (any status)
 
-Scope: jobs with status new / suitable / later / applied that are not marked closed yet.
+Scope: jobs with status new / later / applied that are not marked closed yet.
 A job is marked closed only after two «closed» results on different days
 (closed_suspect, then closed). Errors, timeouts and HTTP 429 are «unknown» and never close a job.
 Prints a JSON summary: checked / closed / suspect / unknown / open.
@@ -31,7 +31,7 @@ USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
-SCOPE_STATUSES = {"new", "suitable", "later", "applied"}
+SCOPE_STATUSES = {"new", "later", "applied"}
 LINKEDIN_ID_RE = re.compile(r"linkedin\.com/jobs/view/(?:[^/?#]*-)?(\d+)")
 LEVER_RE = re.compile(r"jobs\.lever\.co/([\w-]+)/([0-9a-f-]{36})")
 

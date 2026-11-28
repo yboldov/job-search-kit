@@ -40,7 +40,6 @@ ROLE_ORDER = {"cpo": 0, "head_product": 1, "product_director": 2, "group_pm": 3,
 
 STATUS_LABELS = {
     "new": "🆕 new",
-    "suitable": "✅ Подходит",
     "later": "⏳ На потом",
     "applied": "📨 Отклик",
     "rejected": "❌ Не подходит",

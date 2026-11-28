@@ -1,0 +1,269 @@
+#!/usr/bin/env python3
+"""Job search APIs as sources: SerpApi (Google Jobs, main), JSearch (reserve), Jooble and Careerjet (free extras).
+
+Output has the same shape as fetch_aggregators.py plus `sources_skipped` (no key / switched off / not needed).
+Keys are read from environment variables or from a KEY=value file outside the repository:
+  SERPAPI_KEY, JSEARCH_KEY (RapidAPI), JOOBLE_KEY, CAREERJET_KEY
+  file: $JOB_SEARCH_KEYS_FILE (default ~/.config/job-search/keys.env). Keys never go into the repository.
+Careerjet wants a Referer header: set JOB_SEARCH_SITE_URL to the address of your site.
+Queries come from the enabled searches in data/search.json (most important tier first, at most
+--max-queries per run, default 8, so SerpApi's 250 free searches a month last).
+JSearch takes over only the searches SerpApi answered with nothing or could not answer (at most --max-reserve per run); --all forces it for every search.
+
+Usage: python3 scripts/fetch_api_jobs.py --since 2026-11-26 [--max-queries 8] [--all]
+"""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import json
+import os
+import re
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+import search_config
+from ats_common import in_window, is_excluded_location, is_target_title
+
+KEY_NAMES = {"SerpApi": "SERPAPI_KEY", "JSearch": "JSEARCH_KEY", "Jooble": "JOOBLE_KEY", "Careerjet": "CAREERJET_KEY"}
+KEYS_FILE_DEFAULT = str(Path.home() / ".config" / "job-search" / "keys.env")
+SITE_URL_DEFAULT = "https://example.com/"
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+
+def load_keys() -> dict[str, str]:
+    keys = {k: os.environ[k].strip() for k in ("SERPAPI_KEY", "JSEARCH_KEY", "JOOBLE_KEY", "CAREERJET_KEY") if os.environ.get(k, "").strip()}
+    path = Path(os.environ.get("JOB_SEARCH_KEYS_FILE", KEYS_FILE_DEFAULT))
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines():
+            if "=" in line and not line.lstrip().startswith("#"):
+                k, _, v = line.partition("=")
+                v = v.strip().strip("'\"")
+                if v:  # an empty `KEY=` line is a placeholder, not a key
+                    keys.setdefault(k.strip(), v)
+    except OSError:
+        pass
+    return keys
+
+
+def http_json(url: str, headers: dict[str, str] | None = None, body: dict[str, Any] | None = None, timeout: int = 25) -> Any:
+    data = json.dumps(body).encode() if body is not None else None
+    h = {"User-Agent": UA, "Accept": "application/json", **(headers or {})}
+    if data:
+        h["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data, headers=h)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8", errors="replace"))
+
+
+def ago_to_date(text: str) -> str:
+    """'3 days ago' / '5 hours ago' -> YYYY-MM-DD; '' when unreadable."""
+    m = re.match(r"\s*(\d+)\s*(hour|day|week|month)", text or "")
+    if not m:
+        return ""
+    n, unit = int(m.group(1)), m.group(2)
+    delta = {"hour": timedelta(hours=n), "day": timedelta(days=n), "week": timedelta(weeks=n), "month": timedelta(days=30 * n)}[unit]
+    return (datetime.now(timezone.utc) - delta).date().isoformat()
+
+
+def job(title: str, company: str, location: str, posted: str, url: str, source: str) -> dict[str, str]:
+    c = lambda x: str(x or "").strip()  # APIs send null for missing fields
+    return {"title": c(title), "company": c(company), "location": c(location), "posted": c(posted), "url": c(url), "source": source}
+
+
+def iso_date(v: Any) -> str:
+    """YYYY-MM-DD from an ISO or RFC-822 date; '' when unreadable (then the job is not cut by the window)."""
+    t = str(v or "").strip()
+    if re.match(r"\d{4}-\d{2}-\d{2}", t):
+        return t[:10]
+    try:
+        from email.utils import parsedate_to_datetime
+        return parsedate_to_datetime(t).date().isoformat()
+    except (TypeError, ValueError):
+        return ""
+
+
+# Country codes for the search location text (example geography: adjust to yours).
+COUNTRY = [("germany", "de"), ("berlin", "de"), ("munich", "de"), ("netherlands", "nl"), ("amsterdam", "nl"),
+           ("spain", "es"), ("madrid", "es"), ("barcelona", "es"), ("portugal", "pt"), ("lisbon", "pt"),
+           ("united kingdom", "gb"), ("london", "gb"), ("switzerland", "ch"), ("zurich", "ch")]
+# Country code -> value of the Google Jobs `gl` parameter sent to SerpApi. Remove a country if the API refuses it.
+SERP_GL = {"de": "de", "nl": "nl", "es": "es", "pt": "pt", "gb": "uk", "ch": "ch"}
+
+
+def country_of(location: str) -> str:
+    low = location.lower()
+    return next((c for name, c in COUNTRY if name in low), "")
+
+
+def serpapi(key: str, s: dict[str, Any]) -> list[dict[str, str]]:
+    params = {"engine": "google_jobs", "q": f"{s['keywords']} {s['location']}", "chips": "date_posted:week", "hl": "en", "api_key": key}
+    gl = SERP_GL.get(country_of(s["location"]))
+    if gl:
+        params.update(location=s["location"], gl=gl)
+    d = http_json("https://serpapi.com/search.json?" + urllib.parse.urlencode(params), timeout=60)
+    if d.get("error") and "hasn't returned any results" not in str(d["error"]):
+        raise RuntimeError(str(d["error"])[:150])
+    out = []
+    for r in d.get("jobs_results") or []:
+        link = r.get("share_link") or next((o.get("link") for o in r.get("apply_options") or [] if o.get("link")), "")
+        posted = ago_to_date(str((r.get("detected_extensions") or {}).get("posted_at", "")))
+        out.append(job(r.get("title", ""), r.get("company_name", ""), r.get("location", ""), posted, link, "Google Jobs (SerpApi)"))
+    return out
+
+
+def jsearch(key: str, s: dict[str, Any]) -> list[dict[str, str]]:
+    """JSearch /search-v2 (the old /search is gone). Without `country` it searches the US only."""
+    params = {"query": f"{s['keywords']} in {s['location']}", "date_posted": "week"}
+    if country_of(s["location"]):
+        params["country"] = country_of(s["location"])
+    d = http_json("https://jsearch.p.rapidapi.com/search-v2?" + urllib.parse.urlencode(params),
+                  {"X-RapidAPI-Key": key, "X-RapidAPI-Host": "jsearch.p.rapidapi.com"})
+    if d.get("status") not in (None, "OK") or d.get("error"):
+        raise RuntimeError(str(d.get("error") or d.get("message") or d.get("status"))[:150])
+    data = d.get("data") or {}
+    rows = data.get("jobs", []) if isinstance(data, dict) else data
+    out = []
+    for r in rows or []:
+        # job_country can be wrong: take the readable location
+        loc = r.get("job_location") or ", ".join(x for x in (r.get("job_city"), r.get("job_state")) if x)
+        posted = str(r.get("job_posted_at_datetime_utc") or "")[:10] or ago_to_date(str(r.get("job_posted_at") or ""))
+        out.append(job(r.get("job_title", ""), r.get("employer_name", ""), loc, posted, r.get("job_apply_link", ""), "JSearch"))
+    return out
+
+
+def jooble(key: str, kw: str, loc: str) -> list[dict[str, str]]:
+    d = http_json(f"https://jooble.org/api/{urllib.parse.quote(key, safe='')}", body={"keywords": kw, "location": loc, "page": 1})
+    return [job(r.get("title", ""), r.get("company", ""), r.get("location", ""), str(r.get("updated", ""))[:10],
+                r.get("link", ""), "Jooble") for r in d.get("jobs") or []]
+
+
+def careerjet(key: str, kw: str, loc: str) -> list[dict[str, str]]:
+    url = "https://search.api.careerjet.net/v4/query?" + urllib.parse.urlencode(
+        {"locale_code": "en_GB", "keywords": kw, "location": loc, "sort": "date", "page_size": 50,
+         "user_ip": "127.0.0.1", "user_agent": UA})
+    auth = base64.b64encode(f"{key}:".encode()).decode()
+    d = http_json(url, {"Authorization": f"Basic {auth}",
+                       "Referer": os.environ.get("JOB_SEARCH_SITE_URL", "").strip() or SITE_URL_DEFAULT})  # Referer is required
+    return [job(r.get("title", ""), r.get("company", ""), r.get("locations", ""), iso_date(r.get("date", "")),
+                r.get("url", ""), "Careerjet") for r in d.get("jobs") or []]
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--since", default="2026-11-15")
+    ap.add_argument("--max-queries", type=int, default=8)
+    ap.add_argument("--max-reserve", type=int, default=4, help="searches per run that JSearch may take over")
+    ap.add_argument("--all", action="store_true", help="run JSearch for every search, not only as a reserve")
+    args = ap.parse_args()
+
+    cfg = search_config.load()
+    disabled = set(cfg["disabled"])
+    keys = load_keys()
+    searches = sorted((s for s in cfg["searches"] if s["enabled"] and s["where"] in ("both", "google")),
+                      key=lambda s: s["tier"])[: args.max_queries]
+    checked: list[str] = []
+    failed: list[str] = []
+    skipped: list[str] = []
+    jobs: list[dict[str, str]] = []
+
+    api_stats: dict[str, dict[str, Any]] = {}  # per API: requests, errors, raw results, and the same per search
+
+    def search_id(q: dict[str, Any]) -> str:
+        return f"{q['location']} | {q['keywords'][:40]}"
+
+    def bump(name: str, q: dict[str, Any], **kw: int) -> None:
+        for d in (api_stats.setdefault(name, {}), api_stats[name].setdefault("by_search", {}).setdefault(search_id(q), {})):
+            for k, v in kw.items():
+                d[k] = d.get(k, 0) + v
+
+    def has(name: str, key_name: str) -> bool:
+        if name in disabled:
+            skipped.append(f"{name}: выключен на сайте")
+            return False
+        if key_name not in keys:
+            skipped.append(f"{name}: нет ключа {key_name}")
+            return False
+        return True
+
+    def call(name: str, key_name: str, fn: Any, s: dict[str, Any], stat: dict[str, Any]) -> list[dict[str, str]] | None:
+        """One query; None on error. Errors never contain the key. Out of quota stops the source."""
+        if stat.get("stop"):
+            return None
+        try:
+            r = fn(keys[key_name], s)
+            stat["worked"] = stat.get("worked", 0) + 1
+            bump(name, s, requests=1, results=len(r))
+            for j in r:
+                j["_api"], j["_s"] = name, search_id(s)  # removed before printing
+            return r
+        except Exception as exc:  # noqa: BLE001
+            msg = str(exc).replace(keys[key_name], "***").replace(urllib.parse.quote(keys[key_name], safe=""), "***")[:150]
+            stat.setdefault("errors", []).append(msg)
+            bump(name, s, requests=1, errors=1)
+            if "429" in msg or "quota" in msg.lower() or "limit" in msg.lower():
+                stat["stop"] = True
+            return None
+
+    def finish(name: str, stat: dict[str, Any]) -> None:
+        if stat.get("worked", 0) == 0 and stat.get("errors"):
+            failed.append(f"{name}: {stat['errors'][0]}")
+        elif stat.get("worked", 0):
+            checked.append(name)
+            if stat.get("errors"):
+                skipped.append(f"{name}: часть запросов не прошла ({stat['errors'][0]})")
+
+    # SerpApi first; JSearch is the reserve: it takes over a search that SerpApi answered with nothing
+    # (Google Jobs can be empty for a search) or could not answer, at most --max-reserve per run
+    # (the free JSearch plan is small). With --all JSearch runs every search.
+    serp_on, js_on = has("SerpApi", "SERPAPI_KEY"), has("JSearch", "JSEARCH_KEY")
+    st_serp: dict[str, Any] = {}
+    st_js: dict[str, Any] = {}
+    js_used = 0
+    for s in searches:
+        got = call("SerpApi", "SERPAPI_KEY", serpapi, s, st_serp) if serp_on else None
+        jobs.extend(got or [])
+        cap = len(searches) if (args.all or not serp_on) else args.max_reserve  # no SerpApi: JSearch does all
+        if js_on and (args.all or not got) and js_used < cap and not st_js.get("stop"):
+            js_used += 1
+            jobs.extend(call("JSearch", "JSEARCH_KEY", jsearch, s, st_js) or [])
+    finish("SerpApi", st_serp)
+    finish("JSearch", st_js)
+    if js_on and not js_used:
+        skipped.append("JSearch: запасной, не понадобился")
+    info_reserve = js_used
+
+    def run(name: str, key_name: str, fn: Any) -> bool:
+        if not has(name, key_name):
+            return False
+        st: dict[str, Any] = {}
+        for s in searches:
+            jobs.extend(call(name, key_name, lambda k, q: fn(k, q), s, st) or [])
+        finish(name, st)
+        return st.get("worked", 0) > 0
+
+    run("Careerjet", "CAREERJET_KEY", lambda k, q: careerjet(k, q["keywords"], q["location"]))
+    run("Jooble", "JOOBLE_KEY", lambda k, q: jooble(k, q["keywords"], q["location"]))
+
+    seen: dict[str, dict[str, str]] = {}
+    for j in jobs:
+        if not j["url"] or not is_target_title(j["title"]) or is_excluded_location(j["location"]):
+            continue
+        if j["posted"] and not in_window(j["posted"], args.since):
+            continue
+        if j["url"] not in seen:
+            seen[j["url"]] = j
+            bump(j["_api"], {"location": j["_s"].split(" | ")[0], "keywords": j["_s"].split(" | ", 1)[1]}, relevant=1)
+    for j in seen.values():
+        j.pop("_api", None)
+        j.pop("_s", None)
+    print(json.dumps({"since": args.since, "queries": len(searches), "reserve_queries": info_reserve, "sources_checked": checked, "sources_failed": failed,
+                      "sources_skipped": skipped, "api_stats": api_stats, "keys_set": {n: k in keys for n, k in KEY_NAMES.items()}, "count": len(seen), "jobs": list(seen.values())}, ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -24,7 +24,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 WEB_DIR = Path(__file__).resolve().parent
 REPO_ROOT = WEB_DIR.parent
@@ -33,14 +33,20 @@ JOBS_PATH = DATA_DIR / "jobs.json"
 RUNS_PATH = DATA_DIR / "runs.json"
 COMPANIES_PATH = DATA_DIR / "companies.json"
 WHERE_PATH = DATA_DIR / "where_to_look.json"
+SEARCH_PATH = DATA_DIR / "search.json"
+RULES_PATH = DATA_DIR / "rules.md"
+HISTORY_DIR = DATA_DIR / "search-history"
+HISTORY_KEEP = 20
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 from run_format import normalize_run  # noqa: E402
+import fetch_telegram  # noqa: E402
+import search_config  # noqa: E402
 
 INDEX_PATH = WEB_DIR / "index.html"
 LOGIN_PATH = WEB_DIR / "login.html"
 SESSION_SECRET_PATH = DATA_DIR / ".session_secret"
 
-ALLOWED_STATUSES = ("new", "suitable", "later", "rejected", "applied")
+ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 SESSION_COOKIE_NAME = "job_tracker_session"
 SESSION_TTL_SECONDS = 7 * 24 * 3600  # 7 days
@@ -60,6 +66,7 @@ STATUS_RE = re.compile(r"^/api/jobs/([^/]+)/status$")
 NOTE_RE = re.compile(r"^/api/jobs/([^/]+)/note$")
 REASON_RE = re.compile(r"^/api/jobs/([^/]+)/reject-reason$")
 FOLLOWUP_RE = re.compile(r"^/api/jobs/([^/]+)/follow-up$")
+SEARCH_RE = re.compile(r"^/api/search/(save|rules|restore)$")
 WHERE_RE = re.compile(r"^/api/where/([^/]+)/checked$")
 FOLLOW_UP_DAYS = 7
 REJECT_REASON_CODES = (
@@ -118,8 +125,14 @@ def read_json_list(path: Path) -> list[dict[str, Any]]:
 
 def atomic_write_json(path: Path, data: Any) -> None:
     """Atomically write JSON to disk via a temporary file in the target directory."""
+    atomic_write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+
+
+def atomic_write_text(path: Path, serialized: str) -> None:
+    """Atomically write text to disk via a temporary file in the target directory."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
+    # Keep the mode of an existing file (the daily agent must still read data/rules.md).
+    existing_mode = (path.stat().st_mode & 0o777) if path.exists() else None
     tmp_path: Path | None = None
     try:
         with tempfile.NamedTemporaryFile(
@@ -134,7 +147,7 @@ def atomic_write_json(path: Path, data: Any) -> None:
             tmp.write(serialized)
             tmp.flush()
             os.fsync(tmp.fileno())
-        os.chmod(tmp_path, 0o600)
+        os.chmod(tmp_path, existing_mode if existing_mode is not None else 0o600)
         os.replace(tmp_path, path)
     except Exception:
         if tmp_path is not None and tmp_path.exists():
@@ -143,6 +156,87 @@ def atomic_write_json(path: Path, data: Any) -> None:
             except OSError:
                 pass
         raise
+
+
+def _kind_info(kind: Any) -> tuple[Path, str]:
+    if kind == "search":
+        return SEARCH_PATH, "json"
+    if kind == "rules":
+        return RULES_PATH, "md"
+    raise ValueError("Неизвестный вид настроек")
+
+
+def _history_files(kind: str) -> list[Path]:
+    _, ext = _kind_info(kind)
+    if not HISTORY_DIR.is_dir():
+        return []
+    return sorted(HISTORY_DIR.glob(f"*-{kind}.{ext}"), reverse=True)
+
+
+def save_versioned(kind: str, new_text: str) -> None:
+    """Keep the version being replaced in data/search-history, then write the new one. Caller holds DATA_LOCK."""
+    path, ext = _kind_info(kind)
+    old_text = path.read_text(encoding="utf-8") if path.exists() else None
+    if old_text == new_text:
+        return
+    if old_text is not None:
+        HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        (HISTORY_DIR / f"{stamp}-{kind}.{ext}").write_text(old_text, encoding="utf-8")
+        for stale in _history_files(kind)[HISTORY_KEEP:]:
+            stale.unlink(missing_ok=True)
+    atomic_write_text(path, new_text)
+    label = "searches" if kind == "search" else "search rules"
+    maybe_auto_commit(f"Update {label} from the site", path)
+
+
+def restore_version(kind: Any, version_id: Any) -> None:
+    path, ext = _kind_info(kind)
+    if not isinstance(version_id, str) or not re.fullmatch(r"\d{8}T\d{12}Z", version_id):
+        raise ValueError("Неверный номер версии")
+    src = HISTORY_DIR / f"{version_id}-{kind}.{ext}"
+    if not src.is_file():
+        raise ValueError("Такой версии нет (старые версии удаляются, хранятся последние %d)" % HISTORY_KEEP)
+    text = src.read_text(encoding="utf-8")
+    if kind == "search":
+        text = json.dumps(search_config.validate(json.loads(text)), ensure_ascii=False, indent=2) + "\n"
+    else:
+        problems = search_config.validate_rules(text)
+        if problems:
+            raise ValueError("Эту версию вернуть нельзя: " + "; ".join(problems))
+    save_versioned(kind, text)
+
+
+def search_payload() -> dict[str, Any]:
+    """Everything the «Поиск» section shows. Caller holds DATA_LOCK."""
+    history = {
+        kind: [
+            {"id": p.name.split("-")[0], "size": p.stat().st_size}
+            for p in _history_files(kind)
+        ]
+        for kind in ("search", "rules")
+    }
+    health: Any = {}
+    try:
+        health = json.loads((DATA_DIR / "source-health.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass  # written by the daily runner; absent until its first run
+    last_hash = None
+    try:
+        runs = json.loads((DATA_DIR / "runs.json").read_text(encoding="utf-8"))
+        last = max((r for r in runs if isinstance(r, dict) and r.get("date")), key=lambda r: r["date"], default=None)
+        last_hash = (last or {}).get("rules_hash")
+    except (OSError, ValueError, TypeError):
+        pass
+    return {
+        "last_run_rules_hash": last_hash,
+        "health": health if isinstance(health, dict) else {},
+        "config": search_config.load(),
+        "sources": {k: {"label": v[0], "group": v[1]} for k, v in search_config.KNOWN_SOURCES.items()},
+        "rules": RULES_PATH.read_text(encoding="utf-8") if RULES_PATH.exists() else "",
+        "history": history,
+        "rules_hash": search_config.rules_hash(),
+    }
 
 
 def maybe_auto_commit(message: str, path: Path = JOBS_PATH) -> None:
@@ -542,6 +636,23 @@ class TrackerHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if path == "/api/search":
+            if not self._is_authenticated():
+                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
+                return
+            with DATA_LOCK:
+                payload = search_payload()
+            self._send_json(HTTPStatus.OK, payload)
+            return
+
+        if path == "/api/search/telegram-check":
+            if not self._is_authenticated():
+                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
+                return
+            raw = (parse_qs(urlsplit(self.path).query).get("name") or [""])[0][:200]
+            self._send_json(HTTPStatus.OK, fetch_telegram.check_channel(raw))  # network call, no DATA_LOCK held
+            return
+
         self._send_error_json(HTTPStatus.NOT_FOUND, "Not found")
 
     def do_POST(self) -> None:  # noqa: N802
@@ -595,7 +706,40 @@ class TrackerHandler(BaseHTTPRequestHandler):
             self._handle_where_checked(unquote(where_match.group(1)))
             return
 
+        search_match = SEARCH_RE.match(path)
+        if search_match:
+            self._handle_search_write(search_match.group(1))
+            return
+
         self._send_error_json(HTTPStatus.NOT_FOUND, "Not found")
+
+    def _handle_search_write(self, action: str) -> None:
+        try:
+            body = self._read_json_body()
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        try:
+            with DATA_LOCK:
+                if action == "save":
+                    new_text = json.dumps(search_config.validate(body), ensure_ascii=False, indent=2) + "\n"
+                    save_versioned("search", new_text)
+                elif action == "rules":
+                    text = body.get("text")
+                    problems = search_config.validate_rules(text)
+                    if problems:
+                        raise ValueError("; ".join(problems))
+                    save_versioned("rules", text.replace("\r\n", "\n"))
+                else:
+                    restore_version(body.get("kind"), body.get("id"))
+                payload = search_payload()
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        except Exception as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save: {exc}")
+            return
+        self._send_json(HTTPStatus.OK, payload)
 
     def _handle_request_code(self) -> None:
         if not AUTH_ENABLED:

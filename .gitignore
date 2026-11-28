@@ -2,3 +2,4 @@ data/.session_secret
 web/__pycache__/
 web/server.log
 __pycache__/
+data/search-history/

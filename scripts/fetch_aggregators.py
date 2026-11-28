@@ -14,6 +14,7 @@ import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
+import search_config
 from fetch_mandatory_ats import EU_COUNTRIES, is_target_title
 
 USER_AGENT = (
@@ -197,7 +198,10 @@ def main() -> None:
         ("Remotive", lambda: check_remotive(args.since)),
     ]
 
+    disabled = set(search_config.load()["disabled"])  # switched off on the site («Поиск»)
     for name, fn in checks:
+        if name in disabled:
+            continue
         try:
             items = fn()
             sources_checked.append(name)

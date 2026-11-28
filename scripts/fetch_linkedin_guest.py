@@ -16,33 +16,15 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+import search_config
+
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-# Example profile (product management): adjust keywords and locations to yours.
-LEADERS = "Chief Product Officer OR Head of Product OR Product Director"
-MANAGERS = "Group Product Manager OR Senior Product Manager"
-
-QUERIES: list[tuple[str, str, int]] = [
-    # (keywords, location, tier)
-    (LEADERS, "Germany", 1),
-    (MANAGERS, "Germany", 1),
-    (LEADERS, "Netherlands", 2),
-    (MANAGERS, "Netherlands", 2),
-    (LEADERS, "Spain", 2),
-    (MANAGERS, "Spain", 2),
-    (LEADERS, "Portugal", 2),
-    (MANAGERS, "Portugal", 2),
-    (LEADERS, "European Union", 3),
-    (MANAGERS, "European Union", 3),
-    (LEADERS, "Remote", 3),
-    (LEADERS, "United Kingdom", 4),
-    (MANAGERS, "United Kingdom", 4),
-    (LEADERS, "Switzerland", 4),
-    (MANAGERS, "Switzerland", 4),
-]
+# Searches come from data/search.json (edited on the site); search_config falls back to built-in defaults.
+QUERIES: list[tuple[str, str, int]] = search_config.enabled_searches()
 
 # US state codes and "US"/"USA" count only while "united states" is excluded.
 # "DE" (Delaware) is left out on purpose: job boards write "Berlin, DE" for Germany.

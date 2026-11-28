@@ -98,15 +98,19 @@ def compute_window(ref_date: date | None = None) -> dict[str, Any]:
         if c.get("must_check") and c["name"].lower() not in checked_history
     ]
 
-    since_start = datetime(base_start.year, base_start.month, base_start.day, tzinfo=timezone.utc)
-
+    start_dt = datetime.combine(base_start, datetime.min.time(), tzinfo=timezone.utc)
+    # seconds from default_since 00:00 UTC until now (for fetch_linkedin_guest.py --seconds), at least a day
+    seconds = max(86400, int((datetime.now(timezone.utc) - start_dt).total_seconds()))
     return {
         "today": now_date.isoformat(),
         "default_since": base_start.isoformat(),
-        # seconds from default_since 00:00 UTC until now (for fetch_linkedin_guest.py --seconds)
-        "window_seconds": max(0, int((datetime.now(timezone.utc) - since_start).total_seconds())),
+        "default_since_slash": base_start.strftime("%Y/%m/%d"),
+        "window_seconds": seconds,
         "new_must_companies": new_must_companies,
     }
+
+
+UNKNOWN_COMPANY = "не указано"  # Telegram posts without a company: the pair company+title is no key then
 
 
 def dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -129,12 +133,12 @@ def dedupe_candidates(candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
         if norm_u and norm_u in seen_urls:
             continue
-        if company and title and norm_p in seen_pairs:
+        if company and title and norm_p in seen_pairs and company != UNKNOWN_COMPANY:
             continue
 
         if norm_u:
             seen_urls.add(norm_u)
-        if company and title:
+        if company and title and company != UNKNOWN_COMPANY:
             seen_pairs.add(norm_p)
         unique.append(item)
 
@@ -368,8 +372,33 @@ def add_companies(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {"added": added, "skipped": skipped}
 
 
+def search_notes() -> str:
+    """What was changed on the site («Поиск») that the daily run must respect."""
+    import search_config
+
+    cfg = search_config.load()
+    runs = load_json(RUNS_PATH)
+    last = max((r for r in runs if r.get("date")), key=lambda r: r["date"], default=None)
+    current = search_config.rules_hash()
+    previous = (last or {}).get("rules_hash")
+    lines = [f"rules_hash: {current}"]
+    if previous is None:
+        lines.append("rules_changed: unknown (the last run did not record a hash)")
+    else:
+        lines.append(f"rules_changed: {'yes' if previous != current else 'no'}")
+    lines.append(f"linkedin_searches_enabled: {sum(1 for s in cfg['searches'] if s['enabled'])} of {len(cfg['searches'])}")
+    disabled = [f"{d} ({search_config.KNOWN_SOURCES[d][0]})" for d in cfg["disabled"]]
+    lines.append("sources_switched_off: " + (", ".join(disabled) if disabled else "none"))
+    lines.append("wishes:")
+    lines.append(cfg["wishes"] or "(none)")
+    return "\n".join(lines)
+
+
 def record_run(run_data: dict[str, Any]) -> dict[str, Any]:
     """Insert or update a run entry in data/runs.json for a given date."""
+    import search_config
+
+    run_data["rules_hash"] = search_config.rules_hash()
     runs = load_json(RUNS_PATH)
     run_date = run_data.get("date") or today_utc().isoformat()
     run_data["date"] = run_date
@@ -422,6 +451,8 @@ def main() -> None:
     p_closed = sub.add_parser("closed", help="Record closed-check results: [{doc_id, state}]")
     p_closed.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
 
+    sub.add_parser("search-notes", help="Wishes and switched-off sources set on the site, and whether the rules changed")
+
     p_run = sub.add_parser("record-run", help="Record or update daily run metadata")
     p_run.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
 
@@ -441,6 +472,8 @@ def main() -> None:
         print(json.dumps(assess_jobs(read_input_json(args.input)), ensure_ascii=False, indent=2))
     elif args.cmd == "rejections":
         print(rejections_summary(args.limit))
+    elif args.cmd == "search-notes":
+        print(search_notes())
     elif args.cmd == "closed":
         print(json.dumps(set_closed(read_input_json(args.input)), ensure_ascii=False, indent=2))
     elif args.cmd == "record-run":
