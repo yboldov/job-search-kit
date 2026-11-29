@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Host worker for cover letters: turns queue requests from the tracker site into letters.
 
-The site (jobtracker container) can't reach the model: terra lives inside OpenClaw. So the site
-writes `req-<id>.json` into a queue folder, systemd (a .path unit) runs this script as root on the
-host, and the script writes `res-<id>.json` back. The model is called as a bare completion
-(`openclaw infer model run`): no tools, no session, no Telegram.
+The site (jobtracker container) can't reach the model itself. So the site writes `req-<id>.json`
+into a queue folder, systemd (a .path unit) runs this script as root on the host, and the script
+writes `res-<id>.json` back. The model is called as a bare completion: the command from
+--model-cmd / JOB_SEARCH_MODEL_CMD gets the prompt on stdin and prints the letter (plain text, or
+JSON {"ok": true, "outputs": [{"text": ...}]}), with no tools and no session.
 
 Everything in the queue is untrusted: only regular files with a strict name and size are read,
-only doc_id and fixed options are used. A copy of this script is installed in /srv/scripts on the
-server (see docs/server-setup.md); the systemd units live there too.
+only doc_id and fixed options are used. Setup: docs/server-setup.md and deploy/.
 
 Run: python3 -I cover_letter_worker.py [--queue DIR] [--data DIR] [--repo DIR]
 """
@@ -20,6 +20,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -92,10 +93,10 @@ def resume_text(repo: Path, job: dict[str, Any]) -> str:
 
 
 def call_model(prompt: str, args: argparse.Namespace) -> str:
-    cmd = ["docker", "exec", args.container, "openclaw", "infer", "model", "run", "--local",
-           "--agent", "main", "--model", args.model, "--thinking", "medium",
-           "--prompt", prompt, "--json"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=args.timeout)
+    cmd = shlex.split(args.model_cmd or "")
+    if not cmd:
+        raise RuntimeError("не задана команда модели (--model-cmd или JOB_SEARCH_MODEL_CMD)")
+    proc = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=args.timeout)
     if proc.returncode != 0:
         raise RuntimeError(f"модель вернула ошибку (код {proc.returncode})")
     letter = cl.extract_letter(proc.stdout)
@@ -158,10 +159,10 @@ def cleanup(queue: Path) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--queue", type=Path, default=Path("/var/lib/jobtracker/letters"))
-    ap.add_argument("--data", type=Path, default=Path("/data/projects/Job-Search/data"))
-    ap.add_argument("--repo", type=Path, default=Path("/opt/sites/Job-Search"))
-    ap.add_argument("--container", default="openclaw")
-    ap.add_argument("--model", default="openai/gpt-5.6-terra")
+    ap.add_argument("--data", type=Path, default=Path("/opt/job-search/data"))
+    ap.add_argument("--repo", type=Path, default=Path("/opt/job-search"))
+    ap.add_argument("--model-cmd", default=os.environ.get("JOB_SEARCH_MODEL_CMD", ""),
+                    help="model command; reads the prompt on stdin, prints the letter")
     ap.add_argument("--timeout", type=int, default=180)
     args = ap.parse_args(argv)
     queue: Path = args.queue

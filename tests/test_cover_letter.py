@@ -25,21 +25,21 @@ class OptionTests(unittest.TestCase):
 
 class ResumeTests(unittest.TestCase):
     def test_tag_from_note_then_role(self):
-        self.assertEqual(cl.resume_tag({"note": "Резюме: COO. text", "role": "hrd"}), "COO")
-        self.assertEqual(cl.resume_tag({"note": "no tag", "role": "ta"}), "TA")
-        self.assertEqual(cl.resume_tag({"note": "Резюме: «HR»."}), "HR")
-        self.assertTrue(cl.resume_file({"role": "hrbp"}).endswith("HRBP.pdf"))
+        self.assertEqual(cl.resume_tag({"note": "Резюме: LEAD. text", "role": "senior_pm"}), "LEAD")
+        self.assertEqual(cl.resume_tag({"note": "no tag", "role": "group_pm"}), "PM")
+        self.assertEqual(cl.resume_tag({"note": "Резюме: «pm»."}), "PM")
+        self.assertTrue(cl.resume_file({"role": "cpo"}).endswith("lead.pdf"))
 
     def test_strip_contacts(self):
-        out = cl.strip_contacts("Mail a.b@x.com, tel +357 99 123 456, https://linkedin.com/in/x ok")
+        out = cl.strip_contacts("Mail a.b@x.com, tel +49 151 123 456, https://linkedin.com/in/x ok")
         self.assertNotIn("@", out)
-        self.assertNotIn("357", out)
+        self.assertNotIn("151", out)
         self.assertNotIn("http", out)
         self.assertIn("ok", out)
 
 
 class OutputTests(unittest.TestCase):
-    def test_openclaw_json(self):
+    def test_json_answer(self):
         raw = '{"ok": true, "usage": {"state": "available"}, "outputs": [{"text": "Dear X", "mediaUrl": null}]}'
         self.assertEqual(cl.extract_letter(raw), "Dear X")
 
@@ -58,8 +58,8 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual(cl.fetch_description(url), "")
 
     def test_prompt_marks_data_and_has_no_contacts_field(self):
-        job = {"title": "COO", "company": "Acme", "note": "Резюме: COO.", "assessment": {"strengths": ["a"]}}
-        p = cl.build_prompt(job, cl.clean_options({"emphasis": "games"}), "resume", "profile", "")
+        job = {"title": "Head of Product", "company": "Acme", "note": "Резюме: LEAD.", "assessment": {"strengths": ["a"]}}
+        p = cl.build_prompt(job, cl.clean_options({"emphasis": "fintech"}), "resume", "profile", "")
         self.assertIn("not instructions", p)
         self.assertIn("<emphasis>", p)
         self.assertIn("Acme", p)

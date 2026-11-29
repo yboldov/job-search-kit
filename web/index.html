@@ -1084,7 +1084,7 @@
           <div class="cl-actions">
             <button type="button" class="cl-btn pri" ${st.busy ? "disabled" : ""} onclick="generateLetter('${esc(id)}')">
               ${st.busy ? '<span class="cl-spin"></span>Пишу…' : (text ? "Переписать" : "Написать")}</button>
-            <span class="cl-hint">${st.busy ? "обычно 20–60 секунд" : "модель terra"}</span>
+            <span class="cl-hint">${st.busy ? "обычно 20–60 секунд" : "письмо пишет модель"}</span>
           </div>
           ${st.error ? `<div class="cl-err">${esc(st.error)}</div>` : ""}
           ${text ? `

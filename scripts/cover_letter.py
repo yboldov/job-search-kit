@@ -32,15 +32,13 @@ MAX_DESCRIPTION = 8000
 MAX_LETTER = 6000
 REQUEST_ID_RE = re.compile(r"^[a-f0-9]{16,32}$")
 
-# Resume file per tag in the job note («Резюме: COO»), then per role.
+# Resume file per tag in the job note («Резюме: LEAD»), then per role. Put the PDFs into resumes/.
 RESUME_FILES = {
-    "COO": "COO.pdf",
-    "HR": "HR.pdf",
-    "HRD": "HR.pdf",
-    "TA": "TA.pdf",
-    "HRBP": "HRBP.pdf",
+    "LEAD": "lead.pdf",
+    "PM": "pm.pdf",
 }
-ROLE_TAG = {"coo": "COO", "hrd": "HR", "people": "HR", "hrbp": "HRBP", "ta": "TA"}
+ROLE_TAG = {"cpo": "LEAD", "head_product": "LEAD", "product_director": "LEAD",
+            "group_pm": "PM", "senior_pm": "PM"}
 RESUME_TAG_RE = re.compile(r"Резюме:\s*[«\"]?([A-Za-zА-Яа-я]+)[»\"]?")
 
 
@@ -66,7 +64,7 @@ def resume_tag(job: dict[str, Any]) -> str:
     tag = m.group(1).upper() if m else ""
     if tag in RESUME_FILES:
         return tag
-    return ROLE_TAG.get(str(job.get("role") or ""), "HR")
+    return ROLE_TAG.get(str(job.get("role") or ""), "PM")
 
 
 def resume_file(job: dict[str, Any]) -> str:
@@ -180,7 +178,7 @@ def build_prompt(job: dict[str, Any], opts: dict[str, str], resume_text: str, pr
     facts = {
         "title": job.get("title"), "company": job.get("company"),
         "location": job.get("location") or job.get("country"), "format": job.get("format"),
-        "gamedev": bool(job.get("gamedev")), "tracker_note": job.get("note"),
+        "tracker_note": job.get("note"),
         "fit_strengths": a.get("strengths") or [], "fit_gaps": a.get("gaps") or [],
     }
     emphasis = _plain(opts.get("emphasis") or "")
@@ -221,7 +219,7 @@ def build_prompt(job: dict[str, Any], opts: dict[str, str], resume_text: str, pr
 
 
 def extract_letter(stdout: str) -> str:
-    """Letter text from `openclaw infer model run --json`: {"ok": true, "outputs": [{"text": ...}]}.
+    """Letter text from the model command: plain text, or JSON {"ok": true, "outputs": [{"text": ...}]}.
 
     Plain text is accepted too. A JSON answer with ok:false or without outputs gives "".
     """
