@@ -42,6 +42,7 @@ from run_format import normalize_run  # noqa: E402
 import cover_letter  # noqa: E402
 import fetch_telegram  # noqa: E402
 import search_config  # noqa: E402
+import tracker  # noqa: E402
 
 INDEX_PATH = WEB_DIR / "index.html"
 LOGIN_PATH = WEB_DIR / "login.html"
@@ -70,7 +71,7 @@ STATUS_RE = re.compile(r"^/api/jobs/([^/]+)/status$")
 NOTE_RE = re.compile(r"^/api/jobs/([^/]+)/note$")
 REASON_RE = re.compile(r"^/api/jobs/([^/]+)/reject-reason$")
 FOLLOWUP_RE = re.compile(r"^/api/jobs/([^/]+)/follow-up$")
-SEARCH_RE = re.compile(r"^/api/search/(save|rules|restore)$")
+SEARCH_RE = re.compile(r"^/api/search/(save|rules|restore|companies|query)$")
 LETTER_RE = re.compile(r"^/api/jobs/([^/]+)/letter$")
 LETTER_SAVE_RE = re.compile(r"^/api/jobs/([^/]+)/letter/save$")
 LETTER_POLL_RE = re.compile(r"^/api/letter/([a-f0-9]{16,32})$")
@@ -206,12 +207,24 @@ def restore_version(kind: Any, version_id: Any) -> None:
         raise ValueError("Такой версии нет (старые версии удаляются, хранятся последние %d)" % HISTORY_KEEP)
     text = src.read_text(encoding="utf-8")
     if kind == "search":
-        text = json.dumps(search_config.validate(json.loads(text)), ensure_ascii=False, indent=2) + "\n"
+        old, current = json.loads(text), search_config.load()
+        if isinstance(old, dict):  # a version saved before a setting existed keeps its present value
+            old = {**{k: current[k] for k in ("titles", "title_stop", "limits", "mandatory_query", "visit_sites", "web_places")}, **old}
+        text = json.dumps(search_config.validate(old), ensure_ascii=False, indent=2) + "\n"
     else:
         problems = search_config.validate_rules(text)
         if problems:
             raise ValueError("Эту версию вернуть нельзя: " + "; ".join(problems))
     save_versioned(kind, text)
+
+
+def save_companies(items: Any) -> None:
+    """Merge the «Компании» tab into data/companies.json. Caller holds DATA_LOCK."""
+    current = read_json_list(COMPANIES_PATH)
+    merged = tracker.merge_site_companies(current, items, utc_today().isoformat())
+    if merged != current:
+        atomic_write_json(COMPANIES_PATH, merged)
+        maybe_auto_commit("Update mandatory companies from the site", COMPANIES_PATH)
 
 
 def search_payload() -> dict[str, Any]:
@@ -235,10 +248,17 @@ def search_payload() -> dict[str, Any]:
         last_hash = (last or {}).get("rules_hash")
     except (OSError, ValueError, TypeError):
         pass
+    companies: list[dict[str, Any]] = []
+    try:
+        companies = tracker.site_companies(read_json_list(COMPANIES_PATH))
+    except (OSError, ValueError, AttributeError):
+        pass  # a broken file must not take the whole section down
     return {
         "last_run_rules_hash": last_hash,
         "health": health if isinstance(health, dict) else {},
         "config": search_config.load(),
+        "limit_ranges": {k: [v[1], v[2]] for k, v in search_config.LIMITS.items()},
+        "companies": companies,
         "sources": {k: {"label": v[0], "group": v[1]} for k, v in search_config.KNOWN_SOURCES.items()},
         "rules": RULES_PATH.read_text(encoding="utf-8") if RULES_PATH.exists() else "",
         "history": history,
@@ -755,6 +775,11 @@ class TrackerHandler(BaseHTTPRequestHandler):
                     if problems:
                         raise ValueError("; ".join(problems))
                     save_versioned("rules", text.replace("\r\n", "\n"))
+                elif action == "companies":
+                    save_companies(body.get("companies"))
+                elif action == "query":  # the query alone, onto the current settings
+                    cfg = {**search_config.load(), "mandatory_query": body.get("mandatory_query", "")}
+                    save_versioned("search", json.dumps(search_config.validate(cfg), ensure_ascii=False, indent=2) + "\n")
                 else:
                     restore_version(body.get("kind"), body.get("id"))
                 payload = search_payload()

@@ -21,13 +21,6 @@ RUNS_PATH = DATA_DIR / "runs.json"
 TRACKER_MD_PATH = REPO_ROOT / "TRACKER.md"
 HTML_PATH = REPO_ROOT / "docs" / "index.html"
 
-TIER_LABELS = {
-    1: "Tier 1 · Германия",
-    2: "Tier 2 · Нидерланды / Испания / Португалия",
-    3: "Tier 3 · ЕС и удалёнка",
-    4: "Tier 4 · Великобритания и Швейцария",
-}
-
 ROLE_LABELS = {
     "cpo": "CPO",
     "head_product": "Head of Product",
@@ -52,12 +45,18 @@ def load_list(path: Path) -> list[dict[str, Any]]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def score_of(job: dict[str, Any]) -> int:
+    """The assessment score (0-100); a job without one goes after the scored ones."""
+    score = (job.get("assessment") or {}).get("score")
+    return score if isinstance(score, int) and not isinstance(score, bool) else -1
+
+
 def sort_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(
         jobs,
         key=lambda j: (
             0 if "★ обязательная компания" in j.get("note", "") else 1,
-            int(j.get("tier", 9)),
+            -score_of(j),
             ROLE_ORDER.get(j.get("role", ""), 9),
             j.get("posted") or "",
         ),
@@ -83,7 +82,6 @@ def run_summary(run: dict[str, Any]) -> str:
 
 def build_markdown(jobs: list[dict[str, Any]], runs: list[dict[str, Any]]) -> str:
     sorted_jobs = sort_jobs(jobs)
-    by_tier = {t: sum(1 for j in jobs if int(j.get("tier", 0)) == t) for t in (1, 2, 3, 4)}
     mandatory_cnt = sum(1 for j in jobs if "★ обязательная компания" in j.get("note", ""))
     runs = [normalize_run(r) for r in runs]
     last_run = runs[-1] if runs else {}
@@ -93,8 +91,7 @@ def build_markdown(jobs: list[dict[str, Any]], runs: list[dict[str, Any]]) -> st
         "",
         "Ежедневный поиск вакансий",
         "",
-        f"> **Всего в трекере:** `{len(jobs)}` · **Обязательные (★):** `{mandatory_cnt}` · "
-        f"**Германия:** `{by_tier[1]}` · **NL/ES/PT:** `{by_tier[2]}` · **ЕС/Remote:** `{by_tier[3]}` · **UK/CH:** `{by_tier[4]}`",
+        f"> **Всего в трекере:** `{len(jobs)}` · **Обязательные (★):** `{mandatory_cnt}`",
         "",
     ]
     if last_run:
@@ -102,15 +99,13 @@ def build_markdown(jobs: list[dict[str, Any]], runs: list[dict[str, Any]]) -> st
         lines.append(f"**Последний запуск ({cell(last_run.get('date'))}):** {last_text}".rstrip())
         lines.append("")
 
-    for tier in (1, 2, 3, 4):
-        tier_jobs = [j for j in sorted_jobs if int(j.get("tier", 0)) == tier]
-        if not tier_jobs:
-            continue
-        lines.append(f"## {TIER_LABELS[tier]} ({len(tier_jobs)})")
+    # one table: obligatory companies first, then by score (the score already weighs geography)
+    if sorted_jobs:
+        lines.append(f"## Вакансии ({len(sorted_jobs)})")
         lines.append("")
         lines.append("| Статус | Балл | Роль | Должность и компания | Локация / Формат | Заметка | Дата |")
         lines.append("| --- | ---: | --- | --- | --- | --- | --- |")
-        for j in tier_jobs:
+        for j in sorted_jobs:
             star = "★ " if "★ обязательная компания" in j.get("note", "") else ""
             role = cell(ROLE_LABELS.get(j.get("role", ""), j.get("role", "")))
             title = cell(j.get("title"))
@@ -207,7 +202,6 @@ def build_html(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], companies
       font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
       background: var(--card2); border: 1px solid var(--border); color: var(--muted);
     }}
-    .badge.tier {{ color: var(--accent); border-color: rgba(96,165,250,0.35); }}
     .badge.star {{ color: var(--star); border-color: rgba(245,158,11,0.45); }}
     .note {{ font-size: 13.5px; color: #cbd5e1; }}
     .job-foot {{ display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted); }}
@@ -235,13 +229,6 @@ def build_html(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], companies
     <div id="jobsPane">
       <div class="filters">
         <input id="q" type="search" placeholder="Поиск по должности, компании, стране, заметке..." oninput="renderJobs()" />
-        <select id="fTier" onchange="renderJobs()">
-          <option value="">Все Tier</option>
-          <option value="1">Tier 1 · Германия</option>
-          <option value="2">Tier 2 · NL / ES / PT</option>
-          <option value="3">Tier 3 · ЕС / Remote</option>
-          <option value="4">Tier 4 · UK / CH</option>
-        </select>
         <select id="fRole" onchange="renderJobs()">
           <option value="">Все роли</option>
           <option value="cpo">CPO</option>
@@ -290,29 +277,21 @@ def build_html(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], companies
       const jobs = DATA.jobs;
       const counts = {{
         total: jobs.length,
-        t1: jobs.filter(j => j.tier === 1).length,
-        t2: jobs.filter(j => j.tier === 2).length,
-        t3: jobs.filter(j => j.tier === 3).length,
-        t4: jobs.filter(j => j.tier === 4).length,
+        mandatory: jobs.filter(j => (j.note || "").includes("★ обязательная компания")).length,
         applied: jobs.filter(j => getStatus(j) === "applied").length,
       }};
       document.getElementById("stats").innerHTML = `
         <div class="stat"><div class="val">${{counts.total}}</div><div class="lbl">Всего вакансий</div></div>
-        <div class="stat"><div class="val">${{counts.t1}}</div><div class="lbl">Tier 1 · Германия</div></div>
-        <div class="stat"><div class="val">${{counts.t2}}</div><div class="lbl">Tier 2 · NL/ES/PT</div></div>
-        <div class="stat"><div class="val">${{counts.t3}}</div><div class="lbl">Tier 3 · ЕС/Remote</div></div>
-        <div class="stat"><div class="val">${{counts.t4}}</div><div class="lbl">Tier 4 · UK/CH</div></div>
+        <div class="stat"><div class="val">${{counts.mandatory}}</div><div class="lbl">Обязательные ★</div></div>
         <div class="stat"><div class="val">${{counts.applied}}</div><div class="lbl">Откликнулся (локально)</div></div>
       `;
     }}
     function renderJobs() {{
       const q = document.getElementById("q").value.trim().toLowerCase();
-      const ft = document.getElementById("fTier").value;
       const fr = document.getElementById("fRole").value;
       const fs = document.getElementById("fStatus").value;
       const roleMap = {{ cpo: "CPO", head_product: "Head of Product", product_director: "Product Director", group_pm: "Group PM", senior_pm: "Senior PM" }};
       const items = DATA.jobs.filter(j => {{
-        if (ft && String(j.tier) !== ft) return false;
         if (fr && j.role !== fr) return false;
         if (fs && getStatus(j) !== fs) return false;
         if (q) {{
@@ -333,7 +312,6 @@ def build_html(jobs: list[dict[str, Any]], runs: list[dict[str, Any]], companies
               </div>
               <div class="badges">
                 ${{isStar ? '<span class="badge star">★ обязательная</span>' : ""}}
-                <span class="badge tier">Tier ${{j.tier}}</span>
                 <span class="badge">${{esc(roleMap[j.role] || j.role)}}</span>
                 ${{j.assessment && typeof j.assessment.score === "number" ? `<span class="badge">Балл ${{j.assessment.score}}</span>` : ""}}
                 ${{j.closed ? '<span class="badge">🔒 закрыта</span>' : ""}}

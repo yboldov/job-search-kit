@@ -244,7 +244,6 @@
     .stabs button.on { background: var(--surface-2); border-color: var(--border-strong); font-weight: 600; }
     .sbanner { border: 1px solid var(--later); border-radius: 10px; padding: 8px 12px; margin: 10px 0; font-size: 13px; }
     .sbanner.bad { border-color: var(--bad); }
-    .srow.w { grid-template-columns: 34px 1fr 170px 88px 200px 38px; gap: 10px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
     .sapi { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--border); }
     .sapi:first-of-type { border-top: 0; }
     .sapi .sub { grid-column: 2 / 4; color: var(--subtle); font-size: 12px; }
@@ -260,16 +259,65 @@
     .tgadd { display: flex; gap: 8px; margin-top: 8px; padding: 8px 0; border-top: 1px solid var(--border); }
     .tgadd input { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); font: inherit; }
     .tgmsg { color: var(--bad); font-size: 13px; padding-bottom: 6px; }
+    .s-text.num { width: 84px; }
+    .slimit { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; padding: 2px 0 8px; color: var(--subtle); font-size: 13px; }
+    #searchSection .sgroup .ssrc .s-text { flex: 1; min-width: 0; }
+    #searchSection .sgroup > .ssrc:first-child { border-top: 0; }
+    #searchSection .sbar.inline { position: static; border-top: 0; padding: 0; }
     @media (max-width: 720px) {
-      .srow.w { grid-template-columns: 34px 1fr 1fr 38px; grid-template-areas: "tg kw kw del" "loc loc tier tier" "wh wh wh wh"; gap: 8px; }
-      .srow.w .s-tg { grid-area: tg; } .srow.w .s-kw { grid-area: kw; } .srow.w .s-del { grid-area: del; }
-      .srow.w .s-loc { grid-area: loc; } .srow.w .s-tier { grid-area: tier; } .srow.w .s-where { grid-area: wh; }
       .tgrow { grid-template-columns: 34px minmax(0, 1fr) 38px; grid-template-areas: "tg name del" ". stat stat"; }
       .tgrow > input { grid-area: tg; } .tgrow .tgname { grid-area: name; } .tgrow .s-del { grid-area: del; }
       .tgrow .tgstat { grid-area: stat; text-align: left; }
       .tgadd { flex-wrap: wrap; } .tgadd input { flex-basis: 100%; }
     }
     .btn-ghost.active { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+    /* «Поиск», полировка: карточки мест, строки компаний, метки состояния, общая полоска сохранения */
+    .splace { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 10px 14px; margin: 10px 0; }
+    .splace.off .p-kw, .splace .prow.off .p-kw { opacity: .55; }
+    .phead { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--border); }
+    .phead .p-loc { flex: 1 1 120px; min-width: 0; font-weight: 600; font-size: 15px; }
+    .pbtns { display: flex; gap: 6px; flex: none; order: 4; }
+    .phead .p-where { flex: 0 1 200px; min-width: 0; }
+    .prow { display: grid; grid-template-columns: 34px minmax(0, 1fr) 34px; gap: 10px; align-items: start; padding: 5px 0; }
+    .prow input[type=checkbox] { margin-top: 9px !important; }
+    .p-kw { resize: none; overflow: hidden; line-height: 1.4; min-height: 0; }
+    .padd { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 6px 0 2px; }
+    .s-del.sm { width: 34px; height: 34px; padding: 0; justify-content: center; }
+    .clist { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 2px 14px; margin: 10px 0; }
+    .crow { border-top: 1px solid var(--border); }
+    .crow:first-child { border-top: 0; }
+    .chead { display: flex; gap: 10px; align-items: center; padding: 10px 0; min-width: 0; }
+    .chead .cname { font-weight: 600; flex: none; }
+    .chead .csum { color: var(--subtle); font-size: 13px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .crow.off .cname { opacity: .55; }
+    .clink { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 0; flex: none; margin-left: auto; }
+    .cbody { padding: 0 0 12px 44px; }
+    .cbody .where-intro { margin: 8px 0 4px; }
+    .stat { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; color: var(--subtle); background: var(--surface-2); }
+    .stat.ok { color: var(--good); background: var(--good-soft); }
+    .stat.bad { color: var(--bad); background: var(--bad-soft); }
+    .ssrc small .stat, .sapi .sub .stat, .tgstat .stat { margin-right: 6px; }
+    #searchSaveBar:empty { display: none; }
+    #searchSaveBar { position: sticky; bottom: 12px; z-index: 5; margin-top: 16px; }
+    .savebar { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; background: var(--card); border: 1px solid var(--accent); border-radius: 12px; padding: 10px 14px; box-shadow: 0 8px 24px rgba(15, 23, 42, .14); }
+    .savebar .sbtxt { flex: 1 1 200px; font-size: 13px; color: var(--muted); }
+    .savebar .sbtxt b { color: var(--text); }
+    .savebar .sberr { color: var(--bad); }
+    .btn-ghost.save-main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    .rules-text { min-height: 60vh; }
+    details.more summary { list-style: none; cursor: pointer; }
+    details.more summary::-webkit-details-marker { display: none; }
+    details.more summary span { color: var(--accent); font-weight: 600; white-space: nowrap; }
+    details.more[open] summary span { display: none; }
+    @media (max-width: 720px) {
+      .phead .p-where { flex: 1 1 100%; order: 3; } .pbtns { order: 2; }
+      .cbody { padding-left: 0; }
+      .chead { flex-wrap: wrap; } .chead .csum { flex-basis: 100%; order: 3; white-space: normal; }
+      .sapi { grid-template-columns: 34px minmax(0, 1fr); }
+      .sapi .smsg, .sapi .sub { grid-column: 2 / 3; min-width: 0; }
+      .savebar .sbtxt { flex-basis: 100%; }
+      .savebar .btn-ghost { flex: 1; justify-content: center; }
+    }
 
     .tabs-bar {
       display: flex;
@@ -410,9 +458,14 @@
 
     .jobs-list {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
     }
+    /* Long words and addresses wrap inside the card instead of widening the page on a phone. */
+    .job-card, .run-card { min-width: 0; overflow-wrap: anywhere; }
+    .card-top > div { min-width: 0; }
+    .run-card .pill { white-space: normal; }
+    .text-link { color: var(--accent); }
 
     .job-card {
       background: var(--card);
@@ -502,7 +555,7 @@
       white-space: nowrap;
     }
     .pill.star { background: var(--star-soft); color: var(--star); border-color: transparent; }
-    .pill.tier { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+    .pill.count { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
     .pill.cv { color: var(--text); }
 
     .job-note {
@@ -617,7 +670,7 @@
 
     .runs-list {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
       gap: 12px;
     }
 
@@ -794,13 +847,6 @@
           <input id="qInput" type="search" placeholder="Поиск по должности, компании, стране, заметке, оценке, причине отказа..." oninput="onFilterChange()" />
           <span class="kbd-hint">/</span>
         </div>
-        <select id="tierFilter" onchange="onFilterChange()">
-          <option value="">Все Tier</option>
-          <option value="1">Tier 1 · Германия</option>
-          <option value="2">Tier 2 · NL / ES / PT</option>
-          <option value="3">Tier 3 · ЕС / Remote</option>
-          <option value="4">Tier 4 · UK / CH</option>
-        </select>
         <select id="roleFilter" onchange="onFilterChange()">
           <option value="">Все роли</option>
           <option value="cpo">CPO</option>
@@ -833,6 +879,7 @@
       <div id="searchBanner"></div>
       <div class="stabs" id="searchTabs"></div>
       <div id="searchBody"></div>
+      <div id="searchSaveBar"></div>
     </section>
 
     <section id="runsSection" class="hidden">
@@ -942,6 +989,17 @@
         '"': "&quot;",
         "'": "&#39;",
       }[ch]));
+    }
+
+    // Escaped text with web addresses turned into short links («linkedin.com ↗»).
+    function richText(s) {
+      return String(s ?? "").split(/(https?:\/\/[^\s<>"'«»]+)/i).map((part, i) => {
+        if (i % 2 === 0) return esc(part);
+        const url = part.replace(/[.,;:!?)\]]+$/, "");
+        let host;
+        try { host = new URL(url).hostname.replace(/^www\./, ""); } catch (e) { return esc(part); }
+        return `<a class="text-link" href="${esc(safeUrl(url))}" target="_blank" rel="noopener noreferrer">${esc(host || "ссылка")} ↗</a>${esc(part.slice(url.length))}`;
+      }).join("");
     }
 
     function safeUrl(raw) {
@@ -1210,8 +1268,18 @@
       state.search = data;
       state.searchDraft = JSON.parse(JSON.stringify(data.config));
       state.rulesDraft = data.rules || "";
+      state.companiesDraft = JSON.parse(JSON.stringify(data.companies || []));
       state.searchMsg = "";
       state.rulesMsg = "";
+      state.companiesMsg = "";
+      state.queryMsg = "";
+    }
+
+    // A fresh answer of the server replaces the drafts; unsaved company edits survive other saves.
+    function applyKeepingCompanies(data) {
+      const keep = companiesDirty() ? state.companiesDraft : null;
+      applySearchPayload(data);
+      if (keep) state.companiesDraft = keep;
     }
 
     async function postSearch(action, body) {
@@ -1235,13 +1303,19 @@
     }
 
     function editSearchRow(i, field, value) {
-      state.searchDraft.searches[i][field] = field === "tier" ? Number(value) : value;
+      state.searchDraft.searches[i][field] = value;
       state.searchMsg = "";
       renderSearchButtons();
     }
 
-    function addSearchRow() {
-      state.searchDraft.searches.push({ keywords: "", location: "", tier: 3, enabled: true, where: "both" });
+    function addSearchRow(from) {
+      const list = state.searchDraft.searches;
+      const src = list[from];
+      const key = src.location.trim().toLowerCase();
+      let at = from;
+      list.forEach((s, i) => { if (key && s.location.trim().toLowerCase() === key) at = i; });
+      while (!key && list[at + 1] && !list[at + 1].location.trim()) at++;
+      list.splice(at + 1, 0, { keywords: "", location: src.location, enabled: true, where: src.where || "both" });
       renderSearch();
     }
 
@@ -1264,6 +1338,118 @@
       renderSearchButtons();
     }
 
+    function editLines(field, v) {
+      state.searchDraft[field] = v.split("\n");
+      state.searchMsg = "";
+      renderSearchButtons();
+    }
+
+    function editLimit(key, v) {
+      state.searchDraft.limits[key] = v.trim() === "" ? null : Number(v);  // the server rejects an empty field
+      state.searchMsg = "";
+      renderSearchButtons();
+    }
+
+    function limitInput(key, label) {
+      const [min, max] = state.search.limit_ranges[key];
+      return `<label class="slimit"><input type="number" class="s-text num" inputmode="numeric" step="1" min="${esc(min)}" max="${esc(max)}" value="${esc(state.searchDraft.limits[key])}" oninput="editLimit('${key}', this.value)"> <span>${esc(label)}</span></label>`;
+    }
+
+    // ---- «Компании»: mandatory companies (data/companies.json) and their LinkedIn query ----
+    function companiesDirty() {
+      return Boolean(state.search) && JSON.stringify(state.companiesDraft) !== JSON.stringify(state.search.companies || []);
+    }
+
+    function queryDirty() {
+      return Boolean(state.search) && state.searchDraft.mandatory_query !== state.search.config.mandatory_query;
+    }
+
+    function editCompany(i, field, value) {
+      const c = state.companiesDraft[i];
+      if (field === "search_places") c[field] = value.split(";").map((x) => x.trim()).filter(Boolean);
+      else if (field === "max_age_days") c[field] = value.trim() === "" ? null : Number(value);
+      else c[field] = value;
+      state.companiesMsg = "";
+      renderSearchButtons();
+    }
+
+    function editQuery(v) {
+      state.searchDraft.mandatory_query = v;
+      state.queryMsg = "";
+      state.searchMsg = "";
+      renderSearchButtons();
+    }
+
+    function addCompanyRow() {
+      state.companiesDraft.push({ doc_id: "", name: "", must_check: true, careers_url: "", search_places: [], check_scope: "" });
+      state.companiesMsg = "";
+      renderSearch();
+    }
+
+    function removeCompanyRow(i) {
+      state.companiesDraft.splice(i, 1);  // only rows that were never saved have this button
+      state.companiesMsg = "";
+      renderSearch();
+    }
+
+    async function saveCompanies() {
+      // send only new rows and changed fields, so an old tab never overwrites newer values on the server
+      const saved = Object.fromEntries((state.search.companies || []).map((c) => [c.doc_id, c]));
+      const changed = state.companiesDraft.map((c) => {
+        if (!c.doc_id) return c;
+        const old = saved[c.doc_id] || {};
+        const diff = Object.entries(c).filter(([k, v]) => k !== "doc_id" && JSON.stringify(v) !== JSON.stringify(old[k]));
+        return diff.length ? { doc_id: c.doc_id, ...Object.fromEntries(diff) } : null;
+      }).filter(Boolean);
+      try {
+        const data = await postSearch("companies", { companies: changed });
+        if (!data) return;
+        const draft = state.searchDraft;
+        const rules = state.rulesDraft;
+        applySearchPayload(data);
+        state.searchDraft = draft;
+        state.rulesDraft = rules;
+        state.companiesMsg = "Сохранено";
+        state.openCompanies = new Set();
+        renderSearch();
+        showToast("Компании сохранены");
+      } catch (err) {
+        state.companiesMsg = `Не сохранено: ${err.message}`;
+        renderSearchButtons();
+      }
+    }
+
+    // A company is one line (switch, name, where, start of the note); «Изменить» opens its fields.
+    function toggleCompany(i) {
+      const open = state.openCompanies || (state.openCompanies = new Set());
+      if (open.has(i)) open.delete(i); else open.add(i);
+      renderSearch();
+    }
+
+    function companyCard(c, i) {
+      const open = !c.doc_id || (state.openCompanies && state.openCompanies.has(i));
+      const field = (key, label, value, hint) => `<div class="where-intro">${label}</div>
+        <input class="s-text" value="${esc(value)}" placeholder="${hint}" oninput="editCompany(${i}, '${key}', this.value)">`;
+      const places = (c.search_places || []).join("; ");
+      const summary = c.must_check
+        ? [places, c.max_age_days ? `не старше ${c.max_age_days} дн.` : "", c.check_scope].filter(Boolean).join(" · ")
+        : "выключена: проверяется как обычная";
+      const head = `<div class="chead">
+          <input type="checkbox" ${c.must_check ? "checked" : ""} ${c.doc_id ? "" : "disabled"} title="Проверять каждый запуск" onchange="editCompany(${i}, 'must_check', this.checked); renderSearch()">
+          ${c.doc_id ? `<span class="cname">${esc(c.name)}</span>${open ? "" : `<span class="csum">${esc(summary)}</span>`}
+            <button type="button" class="clink" onclick="toggleCompany(${i})">${open ? "Свернуть" : "Изменить"}</button>`
+          : `<input class="s-text" value="${esc(c.name)}" placeholder="Название компании" oninput="editCompany(${i}, 'name', this.value)"><button type="button" class="btn-ghost s-del sm" title="Не добавлять" onclick="removeCompanyRow(${i})">✕</button>`}
+        </div>`;
+      if (!open) return `<div class="crow ${c.must_check ? "" : "off"}">${head}</div>`;
+      return `<div class="crow ${c.must_check ? "" : "off"}">${head}<div class="cbody">
+        ${field("careers_url", "Страница вакансий", c.careers_url, "https://…")}
+        ${field("search_places", "Где искать в LinkedIn (через ;)", places, "European Union; Germany")}
+        <div class="where-intro">Пометка для агента</div>
+        <textarea class="s-text" rows="2" oninput="editCompany(${i}, 'check_scope', this.value)">${esc(c.check_scope)}</textarea>
+        ${c.max_age_days === undefined ? "" : `<label class="slimit"><input type="number" class="s-text num" inputmode="numeric" step="1" min="1" max="30" value="${esc(c.max_age_days)}" oninput="editCompany(${i}, 'max_age_days', this.value)"> <span>Не старше, дней</span></label>`}
+      </div></div>`;
+    }
+
     function editRules(v) {
       state.rulesDraft = v;
       state.rulesMsg = "";
@@ -1275,7 +1461,7 @@
         const data = await postSearch("save", state.searchDraft);
         if (!data) return;
         const rules = state.rulesDraft;
-        applySearchPayload(data);
+        applyKeepingCompanies(data);
         state.rulesDraft = rules;
         state.searchMsg = "Сохранено";
         renderSearch();
@@ -1291,7 +1477,7 @@
         const data = await postSearch("rules", { text: state.rulesDraft });
         if (!data) return;
         const draft = state.searchDraft;
-        applySearchPayload(data);
+        applyKeepingCompanies(data);
         state.searchDraft = draft;
         state.rulesMsg = "Сохранено";
         renderSearch();
@@ -1309,7 +1495,7 @@
         // Keep unsaved edits of the other part.
         const keepSearch = kind === "rules" ? state.searchDraft : null;
         const keepRules = kind === "search" ? state.rulesDraft : null;
-        applySearchPayload(data);
+        applyKeepingCompanies(data);
         if (keepSearch) state.searchDraft = keepSearch;
         if (keepRules !== null) state.rulesDraft = keepRules;
         state.searchMsg = kind === "search" ? "Версия возвращена" : "";
@@ -1329,17 +1515,85 @@
       return m ? `${m[3]}.${m[2]}.${m[1]} ${m[4]}:${m[5]} UTC` : id;
     }
 
+    // One bar for every unsaved part of «Поиск»: shown only while something is changed or a save failed.
+    function dirtyParts() {
+      if (!state.search) return [];
+      const parts = [];
+      if (searchDirty()) parts.push(["search", queryDirty() && JSON.stringify({ ...state.searchDraft, mandatory_query: state.search.config.mandatory_query }) === JSON.stringify(state.search.config) ? "запрос компаний" : "поиски и источники"]);
+      if (companiesDirty()) parts.push(["companies", "компании"]);
+      if (rulesDirty()) parts.push(["rules", "правила"]);
+      return parts;
+    }
+
     function renderSearchButtons() {
-      const a = document.getElementById("saveSearchBtn");
-      if (a) {
-        a.disabled = !searchDirty();
-        document.getElementById("saveSearchMsg").textContent = state.searchMsg || (searchDirty() ? "Есть несохранённые правки" : "");
+      const bar = document.getElementById("searchSaveBar");
+      if (!bar) return;
+      const parts = dirtyParts();
+      const err = [state.searchMsg, state.companiesMsg, state.rulesMsg, state.queryMsg].filter((m) => m && /^Не /.test(m)).join(" · ");
+      if (!parts.length && !err && !state.saving) { bar.innerHTML = ""; bar.dataset.html = ""; return; }
+      const what = parts.map(([, l]) => l).join(", ");
+      // rebuild only on a real change: a blur re-render must not swap the button under a click
+      const html = `<div class="savebar">
+        <span class="sbtxt">${parts.length ? `<b>Не сохранено:</b> ${esc(what)}` : ""}${err ? `<span class="sberr">${parts.length ? " · " : ""}${esc(err)}</span>` : ""}</span>
+        ${parts.length ? `<button type="button" class="btn-ghost" onclick="discardSearch()">Отменить</button>
+        <button type="button" class="btn-ghost save-main" id="saveAllBtn" onclick="saveAll()" ${state.saving ? "disabled" : ""}>${state.saving ? "Сохраняю…" : "Сохранить"}</button>` : ""}
+      </div>`;
+      if (bar.dataset.html !== html) { bar.innerHTML = html; bar.dataset.html = html; }
+    }
+
+    // Each part is saved on its own, so a mistake in one does not hold back the others.
+    async function saveAll() {
+      if (state.saving) return;
+      state.saving = true;
+      renderSearchButtons();
+      try {
+        for (const [part, label] of dirtyParts()) {
+          if (part === "search" && label === "запрос компаний") await saveQuery();
+          else if (part === "search") {
+            const gap = emptySearchHint();
+            if (gap) state.searchMsg = `Не сохранено: ${gap}`; else await saveSearch();
+          }
+          else if (part === "companies") await saveCompanies();
+          else await saveRules();
+        }
+      } finally {
+        state.saving = false;
+        renderSearchButtons();
       }
-      const b = document.getElementById("saveRulesBtn");
-      if (b) {
-        b.disabled = !rulesDirty();
-        document.getElementById("saveRulesMsg").textContent = state.rulesMsg || (rulesDirty() ? "Есть несохранённые правки" : "");
+    }
+
+    // Rows are numbered in the file, not on the page: name the card instead of «Поиск 25».
+    function emptySearchHint() {
+      const s = state.searchDraft.searches.find((x) => !x.location.trim() || !x.keywords.trim());
+      if (!s) return "";
+      return s.location.trim() ? `в карточке «${s.location.trim()}» пустые должности` : "у одной карточки не указано место";
+    }
+
+    // Only the companies query changed: save it alone onto the current settings, like before.
+    async function saveQuery() {
+      try {
+        const data = await postSearch("query", { mandatory_query: state.searchDraft.mandatory_query });
+        if (!data) return;
+        const rules = state.rulesDraft;
+        applyKeepingCompanies(data);
+        state.rulesDraft = rules;
+        state.searchMsg = "Сохранено";
+        renderSearch();
+        showToast("Запрос сохранён");
+      } catch (err) {
+        state.searchMsg = `Не сохранено: ${err.message}`;
+        renderSearchButtons();
       }
+    }
+
+    function discardSearch() {
+      const s = state.search;
+      state.searchDraft = JSON.parse(JSON.stringify(s.config));
+      state.rulesDraft = s.rules || "";
+      state.companiesDraft = JSON.parse(JSON.stringify(s.companies || []));
+      state.searchMsg = state.rulesMsg = state.companiesMsg = state.queryMsg = "";
+      state.openCompanies = new Set();
+      renderSearch();
     }
 
     function setSearchTab(t) {
@@ -1347,16 +1601,28 @@
       renderSearch();
     }
 
-    const SEARCH_TABS = [["searches", "Что ищем"], ["sources", "Источники"], ["rules", "Правила"], ["where", "Читаю сам"]];
+    const SEARCH_TABS = [["searches", "Что ищем"], ["sources", "Источники"], ["companies", "Компании"], ["rules", "Правила"], ["where", "Читаю сам"]];
     const WHERE_LABELS = { both: "LinkedIn + Google", linkedin: "Только LinkedIn", google: "Google Jobs и API" };
 
+    // A coloured mark first (works / fails N times in a row / not checked), the numbers after it in grey.
+    function statMark(kind, text) {
+      return `<span class="stat ${kind}">${esc(text)}</span>`;
+    }
+
+    function failText(n) {
+      if (n === 1) return "сбой в прошлом запуске";
+      const few = n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14);
+      return `сбой ${n} ${few ? "раза" : "раз"} подряд`;
+    }
+
     function sourceInfo(h) {
-      if (!h || (!h.last_attempt && !h.last_success)) return { text: "ещё не проверялся", bad: false };
-      const ok = h.last_success ? `последний успех: ${fmtDate(String(h.last_success).slice(0, 10))}` : "ещё ни разу не удалось";
-      const fails = h.fails_in_row ? ` · сбоев подряд: ${h.fails_in_row}` : "";
-      const found = h.last_found !== undefined ? ` · в последнем запуске найдено: ${h.last_found}` : "";
-      const detail = h.detail ? ` · ${h.detail}` : "";
-      return { text: ok + fails + found + detail, bad: (h.fails_in_row || 0) >= 3 };
+      if (!h || (!h.last_attempt && !h.last_success)) return { text: "", mark: statMark("", "ещё не проверялся"), bad: false };
+      const fails = h.fails_in_row || 0;
+      const mark = fails ? statMark("bad", failText(fails)) : statMark("ok", "работает");
+      const parts = [h.last_success ? `успех ${fmtDate(String(h.last_success).slice(0, 10))}` : "ни разу не удалось"];
+      if (h.last_found !== undefined) parts.push(`найдено ${h.last_found}`);
+      if (h.detail) parts.push(h.detail);
+      return { text: parts.join(" · "), mark, bad: fails >= 3 };
     }
 
     function pluralVac(n) {
@@ -1367,18 +1633,17 @@
     function telegramGroup(d, health) {
       const rows = (d.telegram_channels || []).map((c, i) => {
         const h = health[`Telegram: @${c.name}`];
-        let stat, bad = false;
-        if (!c.enabled) stat = "выключен";
+        let stat;
+        if (!c.enabled) stat = statMark("", "выключен");
         else if (h && (h.fails_in_row || 0) > 0) {
-          bad = true;
-          stat = `не открывается ${h.fails_in_row} ${h.fails_in_row === 1 ? "запуск" : "запусков"} подряд: ${h.last_error || "ошибка"}`;
+          stat = statMark("bad", failText(h.fails_in_row)) + esc(`не открывается: ${h.last_error || "ошибка"}`);
         } else if (h && h.last_success) {
-          stat = `последний успех: ${fmtDate(String(h.last_success).slice(0, 10))}` + (h.last_found !== undefined ? ` · ${pluralVac(h.last_found)}` : "");
-        } else stat = "ещё не проверялся";
+          stat = statMark("ok", "работает") + esc(`успех ${fmtDate(String(h.last_success).slice(0, 10))}` + (h.last_found !== undefined ? ` · ${pluralVac(h.last_found)}` : ""));
+        } else stat = statMark("", "ещё не проверялся");
         return `<div class="tgrow ${c.enabled ? "" : "off"}">
           <input type="checkbox" ${c.enabled ? "checked" : ""} title="Читать канал" onchange="toggleChannel(${i}, this.checked)">
           <span class="tgname" ${c.title ? `title="${esc(c.title)}"` : ""}><a href="https://t.me/s/${esc(c.name)}" target="_blank" rel="noopener">@${esc(c.name)}</a></span>
-          <span class="tgstat ${bad ? "bad" : ""}">${esc(stat)}</span>
+          <span class="tgstat">${stat}</span>
           <button type="button" class="btn-ghost s-del" title="Убрать канал" onclick="removeChannel(${i})">✕</button>
         </div>`;
       }).join("");
@@ -1439,12 +1704,100 @@
       } else if (st) {
         quota = `${st.requests || 0} запросов в месяце`;
       }
+      const limitRow = id === "SerpApi" ? `<div class="sub">${limitInput("serpapi_queries", "поисков за запуск")}Бесплатно 250 в месяц: это около 8 в день</div>`
+        : id === "JSearch" ? `<div class="sub">${limitInput("jsearch_reserve", "запасных поисков")}</div>` : "";
       const tag = id === "SerpApi" ? "основной" : id === "JSearch" ? "запасной" : "";
-      const stats = st ? `найдено ${st.results}, подходящих ${st.relevant}, новых ${st.new}${st.errors ? `, ошибок ${st.errors}` : ""}` : "";
+      const stats = st ? `за месяц: найдено ${st.results}, подходящих ${st.relevant}, новых ${st.new}${st.errors ? `, ошибок ${st.errors}` : ""}` : "";
       const info = sourceInfo(h);
       return `<div class="sapi"><input type="checkbox" ${on ? "checked" : ""} onchange="toggleSource('${esc(id)}', this.checked)">
         <span>${esc(src.label)}${tag ? `<span class="tag">${tag}</span>` : ""}</span><span class="smsg">${quota}</span>
-        <div class="sub">${keyTxt}${h ? ` · ${esc(info.text)}` : ""}${stats ? ` · ${esc(stats)}` : ""}</div></div>`;
+        <div class="sub">${h ? `${info.mark}${esc(info.text)} · ` : ""}${keyTxt}${stats ? ` · ${esc(stats)}` : ""}</div>${limitRow}</div>`;
+    }
+
+    // «Что ищем»: searches are stored one per row; the page groups them by place (same text in «место»).
+    function moreIntro(short, long) {
+      return `<details class="where-intro more"><summary>${esc(short)} <span>Подробнее</span></summary>${esc(long)}</details>`;
+    }
+
+    function placeGroups(searches) {
+      const groups = [];
+      const byKey = new Map();
+      searches.forEach((s, i) => {
+        const key = s.location.trim().toLowerCase();
+        const last = groups[groups.length - 1];
+        // a place with no name yet is one card with the rows right after it
+        if (!key && last && !last.key && last.idx[last.idx.length - 1] === i - 1) { last.idx.push(i); return; }
+        if (!key || !byKey.has(key)) { const g = { key, idx: [] }; groups.push(g); if (key) byKey.set(key, g); }
+        (key ? byKey.get(key) : groups[groups.length - 1]).idx.push(i);
+      });
+      return groups;
+    }
+
+    function placeCard(g, gi, all) {
+      const total = all.length;
+      const d = state.searchDraft;
+      const rows = g.idx.map((i) => d.searches[i]);
+      const first = rows[0];
+      const anyOn = rows.some((s) => s.enabled);
+      const wheres = new Set(rows.map((s) => s.where || "both"));
+      const where = wheres.size === 1 ? [...wheres][0] : "";
+      const ids = g.idx.join(",");
+      return `<div class="splace ${anyOn ? "" : "off"}">
+        <div class="phead">
+          <input type="checkbox" ${anyOn ? "checked" : ""} title="Искать в этом месте" onchange="editPlace('${ids}', 'enabled', this.checked); renderSearch()">
+          <input class="s-text p-loc" value="${esc(first.location)}" placeholder="Место: Germany, Amsterdam, Netherlands…" oninput="editPlace('${ids}', 'location', this.value)" onchange="renderSearch()">
+          <select class="s-text p-where" title="Где искать" onchange="editPlace('${ids}', 'where', this.value)">
+            ${where ? "" : `<option value="" selected>По-разному</option>`}
+            ${Object.entries(WHERE_LABELS).map(([k, l]) => `<option value="${k}" ${where === k ? "selected" : ""}>${l}</option>`).join("")}
+          </select>
+          <span class="pbtns"><button type="button" class="btn-ghost s-del sm" title="Выше: раньше получает квоту Google Jobs" onclick="movePlace(${gi}, -1)" ${gi === 0 ? "disabled" : ""}>↑</button>
+          <button type="button" class="btn-ghost s-del sm" title="Ниже" onclick="movePlace(${gi}, 1)" ${gi === total - 1 ? "disabled" : ""}>↓</button>
+          <button type="button" class="btn-ghost s-del sm" title="Убрать место со всеми должностями" onclick="removePlace('${ids}')">✕</button></span>
+        </div>
+        ${g.idx.map((i) => { const s = d.searches[i]; return `<div class="prow ${s.enabled ? "" : "off"}">
+          <input type="checkbox" ${s.enabled ? "checked" : ""} title="Включён" onchange="editSearchRow(${i}, 'enabled', this.checked); renderSearch()">
+          <textarea class="s-text p-kw" rows="1" placeholder="Должности: Head of Product OR Product Director" oninput="editSearchRow(${i}, 'keywords', this.value); autoGrow(this)">${esc(s.keywords)}</textarea>
+          <button type="button" class="btn-ghost s-del sm" title="Убрать эти должности" onclick="removeSearchRow(${i})">✕</button>
+        </div>`; }).join("")}
+        <button type="button" class="padd" onclick="addSearchRow(${g.idx[0]})">+ должности</button>
+      </div>`;
+    }
+
+    function editPlace(ids, field, value) {
+      if (field === "where" && !value) return;
+      for (const i of ids.split(",").map(Number)) state.searchDraft.searches[i][field] = value;
+      state.searchMsg = "";
+      renderSearchButtons();
+    }
+
+    // Order of the cards is the priority: the top searches get the Google Jobs (SerpApi) quota first.
+    function movePlace(gi, dir) {
+      const list = state.searchDraft.searches;
+      const groups = placeGroups(list);
+      const to = gi + dir;
+      if (to < 0 || to >= groups.length) return;
+      [groups[gi], groups[to]] = [groups[to], groups[gi]];
+      state.searchDraft.searches = groups.flatMap((g) => g.idx.map((i) => list[i]));
+      state.searchMsg = "";
+      renderSearch();
+    }
+
+    function removePlace(ids) {
+      const drop = new Set(ids.split(",").map(Number));
+      state.searchDraft.searches = state.searchDraft.searches.filter((_, i) => !drop.has(i));
+      renderSearch();
+    }
+
+    function addPlace() {
+      state.searchDraft.searches.push({ keywords: "", location: "", enabled: true, where: "both" });
+      renderSearch();
+      const locs = document.querySelectorAll("#searchBody .p-loc");
+      if (locs.length) locs[locs.length - 1].focus();
+    }
+
+    function autoGrow(el) {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight + 2}px`;
     }
 
     function renderSearch() {
@@ -1460,36 +1813,28 @@
       banner.innerHTML = (bad.length
         ? `<div class="sbanner bad">Не работают: ${bad.map(([, h]) => `${esc(h.label || "")} (${esc(h.fails_in_row)} запусков подряд${h.last_success ? `, последний успех ${esc(fmtDate(String(h.last_success).slice(0, 10)))}` : ""})`).join("; ")}.</div>` : "")
         + (changed ? `<div class="sbanner">Правила или поиски менялись после прошлого запуска: агент учтёт их при следующем запуске.</div>` : "");
-      tabsEl.innerHTML = SEARCH_TABS.map(([id, label]) => `<button type="button" class="${tab === id ? "on" : ""}" onclick="setSearchTab('${id}')">${label}${id === "searches" && searchDirty() || id === "rules" && rulesDirty() ? " •" : ""}</button>`).join("");
+      tabsEl.innerHTML = SEARCH_TABS.map(([id, label]) => `<button type="button" class="${tab === id ? "on" : ""}" onclick="setSearchTab('${id}')">${label}${id === "searches" && searchDirty() || id === "companies" && (companiesDirty() || queryDirty()) || id === "rules" && rulesDirty() ? " •" : ""}</button>`).join("");
       const hist = (kind) => {
         const list = state.search.history[kind] || [];
         if (!list.length) return `<div class="where-intro">Пока нет прошлых версий: они появятся после первого сохранения.</div>`;
         return list.map((v) => `<div class="hrow"><span>${esc(fmtVersion(v.id))}</span><button type="button" class="btn-ghost" onclick="restoreVersion('${kind}', '${esc(v.id)}')">Вернуть эту</button></div>`).join("");
       };
-      const saveBar = `<div class="sbar"><button type="button" class="btn-ghost primary" id="saveSearchBtn" onclick="saveSearch()">Сохранить поиски и источники</button><span id="saveSearchMsg" class="smsg"></span></div>`;
+      const lim = (key) => esc(d.limits[key] ?? "…");
       if (tab === "searches") {
-        const rows = d.searches.map((s, i) => `
-          <div class="srow w ${s.enabled ? "" : "off"}">
-            <input class="s-tg" type="checkbox" ${s.enabled ? "checked" : ""} title="Включён" onchange="editSearchRow(${i}, 'enabled', this.checked); renderSearch()">
-            <input class="s-kw" value="${esc(s.keywords)}" placeholder="Должности: Head of Product OR Product Director" oninput="editSearchRow(${i}, 'keywords', this.value)">
-            <input class="s-loc" value="${esc(s.location)}" placeholder="Место" oninput="editSearchRow(${i}, 'location', this.value)">
-            <select class="s-tier" onchange="editSearchRow(${i}, 'tier', this.value)">
-              ${[1, 2, 3, 4].map((t) => `<option value="${t}" ${s.tier === t ? "selected" : ""}>Tier ${t}</option>`).join("")}
-            </select>
-            <select class="s-where" title="Где искать" onchange="editSearchRow(${i}, 'where', this.value)">
-              ${Object.entries(WHERE_LABELS).map(([k, l]) => `<option value="${k}" ${(s.where || "both") === k ? "selected" : ""}>${l}</option>`).join("")}
-            </select>
-            <button type="button" class="btn-ghost s-del" title="Удалить поиск" onclick="removeSearchRow(${i})">✕</button>
-          </div>`).join("");
         box.innerHTML = `
           <h2 class="search-h">Что ищет агент</h2>
-          <div class="where-intro">Должности через OR, место и приоритет (Tier 1 главный), и где искать: публичный поиск LinkedIn, Google Jobs и API (SerpApi, JSearch, Jooble, Careerjet) или оба. Google Jobs и API берут первые 8 включённых поисков по приоритету: так хватает бесплатных квот.</div>
-          <div class="stable">${rows}</div>
-          <button type="button" class="btn-ghost" onclick="addSearchRow()">+ Добавить поиск</button>
+          <div class="where-intro">Карточка на место: должности через OR и где искать. Порядок карточек важен: Google Jobs (SerpApi) берёт первые ${lim("serpapi_queries")} включённых поисков сверху (↑↓ двигают место), JSearch до ${lim("jsearch_reserve")} из них, где Google пуст; Careerjet и Jooble берут все (числа на вкладке «Источники»).</div>
+          ${placeGroups(d.searches).map(placeCard).join("")}
+          <button type="button" class="btn-ghost" onclick="addPlace()">+ Добавить место</button>
+          ${limitInput("window_days", "Смотреть назад от прошлого запуска, дней")}
+          <h2 class="search-h">Названия должностей</h2>
+          ${moreIntro("Фильтр вакансий из API, агрегаторов, сайтов компаний и Telegram. По одному названию в строке, * заменяет окончание слова.", "Письма и публичный поиск LinkedIn идут без этого фильтра. Регистр, запятые и «of» не важны. Решает потом всё равно агент по правилам.")}
+          <textarea class="s-text" rows="10" oninput="editLines('titles', this.value)">${esc((d.titles || []).join("\n"))}</textarea>
+          <div class="where-intro">Стоп-слова: название с таким словом отбрасывается, если в нём нет senior, lead, head, director, VP, chief, principal, «руководитель» или «директор».</div>
+          <textarea class="s-text" rows="5" oninput="editLines('title_stop', this.value)">${esc((d.title_stop || []).join("\n"))}</textarea>
           <h2 class="search-h">Пожелания агенту</h2>
           <div class="where-intro">Обычными словами. Агент учтёт их при отборе, но правила важнее.</div>
           <textarea class="s-text" rows="4" oninput="editWishes(this.value)" placeholder="Например: сейчас особенно интересны финтех-компании в Германии.">${esc(d.wishes)}</textarea>
-          ${saveBar}
           <details class="shist"><summary>Прошлые версии поисков</summary>${hist("search")}</details>`;
       } else if (tab === "sources") {
         const groups = {};
@@ -1500,7 +1845,8 @@
           }
           const row = ([id, src]) => {
             const info = sourceInfo(health[id]);
-            return `<label class="ssrc"><input type="checkbox" ${d.disabled.includes(id) ? "" : "checked"} onchange="toggleSource('${esc(id)}', this.checked)"> <span>${esc(src.label)}</span>${health[id] ? `<small class="${info.bad ? "bad" : ""}">${esc(info.text)}</small>` : ""}</label>`;
+            return `<label class="ssrc"><input type="checkbox" ${d.disabled.includes(id) ? "" : "checked"} onchange="toggleSource('${esc(id)}', this.checked)"> <span>${esc(src.label)}</span>${health[id] ? `<small>${info.mark}${esc(info.text)}</small>` : ""}</label>`
+              + (id === "linkedin_guest" ? limitInput("linkedin_pages", "страниц на поиск") : "");
           };
           // many sources: problems stay in view, the healthy ones fold away
           const isBad = ([id]) => (health[id] && (health[id].fails_in_row || 0) > 0) || d.disabled.includes(id);
@@ -1512,15 +1858,23 @@
           <h2 class="search-h">Источники</h2>
           <div class="where-intro">Что собирают скрипты. Выключенный переключатель отключает источник со следующего запуска. Рядом дата последней удачной проверки.</div>
           ${html}
-          <div class="sgroup"><h4>Веб-поиск агента</h4><div class="ssrc"><span>Проверка и поиск через интернет, около 10 запросов за запуск</span><small>по желанию; включается в настройках задачи агента</small></div></div>
-          ${telegramGroup(d, health)}
-          ${saveBar}`;
+          <div class="sgroup"><h4>Веб-поиск агента</h4><div class="ssrc"><span>Проверка и поиск через интернет; 0 = без веб-поиска</span><small>по желанию; включается в настройках задачи агента</small></div>${limitInput("web_searches", "запросов за запуск")}</div>
+          <div class="sgroup"><h4>Сайты для обхода</h4><div class="where-intro">Где агент смотрит вакансии сам, по одному в строке. Скрипты этот список не читают.</div><textarea class="s-text" rows="8" oninput="editLines('visit_sites', this.value)">${esc((d.visit_sites || []).join("\n"))}</textarea></div>
+          <div class="sgroup"><h4>Места веб-поиска</h4><div class="where-intro">Страны и города, которые агент подставляет в веб-поиск по LinkedIn, по одному в строке.</div><textarea class="s-text" rows="6" oninput="editLines('web_places', this.value)">${esc((d.web_places || []).join("\n"))}</textarea></div>
+          ${telegramGroup(d, health)}`;
+      } else if (tab === "companies") {
+        box.innerHTML = `
+          <h2 class="search-h">Обязательные компании</h2>
+          ${moreIntro("Их агент проверяет каждый запуск.", "Выключенная компания проверяется как обычная: только если у неё есть открытая доска вакансий. Места поиска нужны там, где компанию ищут в LinkedIn; у компании с найденной доской вакансий читается доска.")}
+          <div class="where-intro">Запрос в LinkedIn по каждой компании (её название подставляется впереди): должности через OR, фразы в кавычках.</div>
+          <textarea class="s-text" rows="3" maxlength="300" oninput="editQuery(this.value)">${esc(d.mandatory_query)}</textarea>
+          <div class="clist">${(state.companiesDraft || []).map(companyCard).join("")}</div>
+          <button type="button" class="btn-ghost" onclick="addCompanyRow()">+ Добавить компанию</button>`;
       } else if (tab === "rules") {
         box.innerHTML = `
           <h2 class="search-h">Правила поиска</h2>
           <div class="where-intro">Кандидат, роли, исключения, география, оценка, отчёт. Это агент читает при каждом запуске. Разделы с «##» нужно сохранять: сайт проверит их при сохранении.</div>
-          <textarea class="s-text mono" rows="22" oninput="editRules(this.value)">${esc(state.rulesDraft)}</textarea>
-          <div class="sbar"><button type="button" class="btn-ghost primary" id="saveRulesBtn" onclick="saveRules()">Сохранить правила</button><span id="saveRulesMsg" class="smsg"></span></div>
+          <textarea class="s-text mono rules-text" rows="22" oninput="editRules(this.value)">${esc(state.rulesDraft)}</textarea>
           <details class="shist"><summary>Прошлые версии правил</summary>${hist("rules")}</details>`;
       } else {
         box.innerHTML = `
@@ -1529,6 +1883,7 @@
           <div class="where-list" id="whereList"></div>`;
         renderWhere();
       }
+      box.querySelectorAll(".p-kw").forEach(autoGrow);
       renderSearchButtons();
     }
 
@@ -1544,7 +1899,6 @@
 
     function resetFilters() {
       document.getElementById("qInput").value = "";
-      document.getElementById("tierFilter").value = "";
       document.getElementById("roleFilter").value = "";
       document.getElementById("sortOrder").value = "priority";
       state.mandatoryOnly = false;
@@ -1595,7 +1949,6 @@
 
     function getFilteredJobs() {
       const q = document.getElementById("qInput").value.trim().toLowerCase();
-      const tier = document.getElementById("tierFilter").value;
       const role = document.getElementById("roleFilter").value;
       const sortBy = document.getElementById("sortOrder").value;
 
@@ -1606,7 +1959,6 @@
         if (!q && state.activeTab !== "all" && !pendingHere) {
           if (tabOfJob(job) !== state.activeTab) return false;
         }
-        if (tier && String(job.tier) !== tier) return false;
         if (role && job.role !== role) return false;
         if (state.mandatoryOnly && !isMandatory(job)) return false;
         if (q) {
@@ -1642,9 +1994,10 @@
         const ma = isMandatory(a) ? 0 : 1;
         const mb = isMandatory(b) ? 0 : 1;
         if (ma !== mb) return ma - mb;
-        const ta = Number(a.tier || 9);
-        const tb = Number(b.tier || 9);
-        if (ta !== tb) return ta - tb;
+        // priority = the score (it already weighs geography); unscored jobs go last
+        const sca = a.assessment && typeof a.assessment.score === "number" ? a.assessment.score : -1;
+        const scb = b.assessment && typeof b.assessment.score === "number" ? b.assessment.score : -1;
+        if (sca !== scb) return scb - sca;
         const ra = ROLE_ORDER[a.role] ?? 9;
         const rb = ROLE_ORDER[b.role] ?? 9;
         if (ra !== rb) return ra - rb;
@@ -1662,10 +2015,10 @@
 
     function exportCsv() {
       const list = getFilteredJobs();
-      const header = ["Должность", "Компания", "Страна", "Город", "Формат", "Роль", "Tier", "Статус", "Балл", "Совет",
+      const header = ["Должность", "Компания", "Страна", "Город", "Формат", "Роль", "Статус", "Балл", "Совет",
         "Напомнить", "Ссылка", "Источник", "Опубликовано", "Найдено", "Заметка", "Ваша заметка", "Причины отказа", "Закрыта"];
       const rows = list.map((j) => [
-        j.title, j.company, j.country, j.location, j.format, ROLE_LABELS[j.role] || j.role, j.tier,
+        j.title, j.company, j.country, j.location, j.format, ROLE_LABELS[j.role] || j.role,
         STATUS_LABELS[j.status || "new"] || j.status,
         j.assessment && typeof j.assessment.score === "number" ? j.assessment.score : "",
         j.assessment ? (VERDICT_LABELS[j.assessment.verdict] || "") : "",
@@ -1855,7 +2208,6 @@
     function renderFilterMeta() {
       const hasFilters = Boolean(
         document.getElementById("qInput").value.trim() ||
-        document.getElementById("tierFilter").value ||
         document.getElementById("roleFilter").value ||
         state.mandatoryOnly
       );
@@ -1874,11 +2226,11 @@
       const verdict = ["apply", "caution", "skip"].includes(a.verdict) ? a.verdict : "caution";
       const open = state.openDetails.has(job.doc_id);
       const list = (items) => (Array.isArray(items) && items.length)
-        ? `<ul>${items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<div class="assess-summary">—</div>`;
+        ? `<ul>${items.map((x) => `<li>${richText(x)}</li>`).join("")}</ul>` : `<div class="assess-summary">—</div>`;
       return `
         <div class="assess-row">
           <span class="score-badge ${verdict}">${esc(a.score)} · ${esc(VERDICT_LABELS[verdict])}</span>
-          <span class="assess-summary">${esc(a.summary || "")}</span>
+          <span class="assess-summary">${richText(a.summary || "")}</span>
           <button type="button" class="note-link" onclick="toggleDetails('${esc(job.doc_id)}')">${open ? "Свернуть ▴" : "Подробнее ▾"}</button>
         </div>
         ${open ? `
@@ -1912,7 +2264,7 @@
       if ((job.status || "new") === "rejected" && ((job.reject_reasons && job.reject_reasons.length) || job.reject_text)) {
         const parts = (job.reject_reasons || []).map((c) => REASON_LABELS[c] || c);
         if (job.reject_text) parts.push(job.reject_text);
-        return `<div class="reason-saved">Причина: ${esc(parts.join("; "))} · <button type="button" class="note-link" onclick="openReason('${esc(job.doc_id)}')">изменить</button></div>`;
+        return `<div class="reason-saved">Причина: ${richText(parts.join("; "))} · <button type="button" class="note-link" onclick="openReason('${esc(job.doc_id)}')">изменить</button></div>`;
       }
       return "";
     }
@@ -2016,14 +2368,13 @@
                 ${isClosed ? `<span class="pill closed-badge">Закрыта ${esc(fmtDM(job.closed))}${st === "applied" ? " · вы откликались" : ""}</span>` : ""}
                 ${followBadgeHtml(job)}
                 ${mandatory ? '<span class="pill star">★ Обязательная</span>' : ""}
-                <span class="pill tier">Tier ${esc(job.tier)}</span>
                 <span class="pill">${esc(ROLE_LABELS[job.role] || job.role)}</span>
                 ${resumeTag ? `<span class="pill cv">CV: ${esc(resumeTag)}</span>` : ""}
               </div>
             </div>
 
             ${assessmentHtml(job)}
-            <div class="job-note">${esc(job.note)}</div>
+            <div class="job-note">${richText(job.note)}</div>
             ${reasonHtml(job)}
             ${followEditorHtml(job)}
             ${letterPanelHtml(job)}
@@ -2035,7 +2386,7 @@
                   <button type="button" class="btn-ghost" onclick="saveNote('${esc(job.doc_id)}')">Сохранить заметку</button>
                 </div>
               </div>
-            ` : (job.user_note ? `<div class="user-note-saved">${esc(job.user_note)}</div>` : "")}
+            ` : (job.user_note ? `<div class="user-note-saved">${richText(job.user_note)}</div>` : "")}
 
             <div class="card-foot">
               <div class="meta-line">
@@ -2069,18 +2420,18 @@
           .map((s) => s.trim())
           .filter(Boolean);
         const failed = Array.isArray(run.sources_failed) && run.sources_failed.length
-          ? `<div class="subtitle" style="margin-top:8px">Недоступные источники: ${esc(run.sources_failed.join(", "))}</div>`
+          ? `<div class="subtitle" style="margin-top:8px">Недоступные источники: ${richText(run.sources_failed.join(", "))}</div>`
           : "";
         return `
           <article class="run-card">
             <div class="run-head">
               <strong>${esc(run.date)}</strong>
               <div class="pills">
-                <span class="pill tier">Новых: ${esc(run.new_count ?? 0)}</span>
+                <span class="pill count">Новых: ${esc(run.new_count ?? 0)}</span>
                 <span class="pill">${esc(run.linkedin || "")}</span>
               </div>
             </div>
-            <div class="job-note">${esc(run.summary || "")}</div>
+            <div class="job-note">${richText(run.summary || "")}</div>
             ${mustParts.length ? `<div class="must-tags">${mustParts.map((p) => `<span class="pill">${esc(p)}</span>`).join("")}</div>` : ""}
             ${failed}
           </article>

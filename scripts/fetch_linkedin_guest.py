@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Fetch recent LinkedIn job postings via public jobs-guest endpoint.
 
+Reads `limits.linkedin_pages` pages of every search (data/search.json).
+
 Usage: python3 scripts/fetch_linkedin_guest.py --seconds 345600
 """
 
@@ -16,6 +18,7 @@ import urllib.parse
 import urllib.request
 from typing import Any
 
+import deadline
 import search_config
 
 USER_AGENT = (
@@ -24,7 +27,8 @@ USER_AGENT = (
 )
 
 # Searches come from data/search.json (edited on the site); search_config falls back to built-in defaults.
-QUERIES: list[tuple[str, str, int]] = search_config.enabled_searches()
+QUERIES: list[tuple[str, str]] = search_config.enabled_searches()
+PAGE_STEP = 25  # `start` offset of the next result page
 
 # US state codes and "US"/"USA" count only while "united states" is excluded.
 # "DE" (Delaware) is left out on purpose: job boards write "Berlin, DE" for Germany.
@@ -53,14 +57,14 @@ def is_excluded_location(location: str) -> bool:
     return bool(parts) and all(_excluded_part(p) for p in parts)
 
 
-def fetch_page(keywords: str, location: str, seconds: int) -> str:
+def fetch_page(keywords: str, location: str, seconds: int, start: int = 0) -> str:
     """Fetch LinkedIn jobs-guest HTML with backoff on HTTP 429."""
     params = urllib.parse.urlencode(
         {
             "keywords": keywords,
             "location": location,
             "f_TPR": f"r{seconds}",
-            "start": 0,
+            "start": start,
         }
     )
     url = f"https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search?{params}"
@@ -68,17 +72,17 @@ def fetch_page(keywords: str, location: str, seconds: int) -> str:
     for attempt in range(len(backoffs) + 1):
         req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
         try:
-            with urllib.request.urlopen(req, timeout=15) as resp:
+            with urllib.request.urlopen(req, timeout=deadline.timeout(15)) as resp:
                 return resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
-            if exc.code == 429 and attempt < len(backoffs):
-                time.sleep(backoffs[attempt])
+            if exc.code == 429 and attempt < len(backoffs) and not deadline.expired(backoffs[attempt] + 3):
+                deadline.sleep(backoffs[attempt])
                 continue
             raise
     raise RuntimeError("Unreachable backoff exit")
 
 
-def parse_cards(raw_html: str, default_tier: int, search_loc: str) -> list[dict[str, Any]]:
+def parse_cards(raw_html: str, search_loc: str) -> list[dict[str, Any]]:
     """Parse job cards from jobs-guest HTML and apply location sanity filter."""
     cards = raw_html.split("<li>")
     results: list[dict[str, Any]] = []
@@ -116,7 +120,6 @@ def parse_cards(raw_html: str, default_tier: int, search_loc: str) -> list[dict[
                 "company": company,
                 "location": location,
                 "posted": m_date.group(1) if m_date else "",
-                "tier_hint": default_tier,
                 "url": clean_url,
                 "source": "LinkedIn",
             }
@@ -127,25 +130,47 @@ def parse_cards(raw_html: str, default_tier: int, search_loc: str) -> list[dict[
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--seconds", type=int, default=345600)
+    parser.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = parser.parse_args()
+    deadline.start(args.budget)
 
+    pages = search_config.load()["limits"]["linkedin_pages"]
     all_jobs: dict[str, dict[str, Any]] = {}
     errors: list[str] = []
-    for idx, (kw, loc, tier) in enumerate(QUERIES):
+    page_errors: list[str] = []  # page 2 and later: the search itself worked
+    skipped = 0
+    for idx, (kw, loc) in enumerate(QUERIES):
         if idx > 0:
-            time.sleep(1.2)
-        try:
-            raw = fetch_page(kw, loc, args.seconds)
-            for item in parse_cards(raw, tier, loc):
-                all_jobs.setdefault(item["url"], item)
-        except Exception as exc:
-            errors.append(f"{loc} ({kw[:24]}): {exc}")
+            deadline.sleep(1.2)
+        if deadline.expired():
+            skipped = len(QUERIES) - idx
+            break
+        for page in range(pages):
+            if page:
+                deadline.sleep(1.2)
+                if deadline.expired():
+                    break
+            try:
+                raw = fetch_page(kw, loc, args.seconds, PAGE_STEP * page)
+                if "<li>" not in raw:  # no cards: there are no further pages
+                    break
+                for item in parse_cards(raw, loc):
+                    all_jobs.setdefault(item["url"], item)
+            except Exception as exc:
+                if page:
+                    page_errors.append(f"{loc} ({kw[:24]}), страница {page + 1}: {exc}")
+                else:
+                    errors.append(f"{loc} ({kw[:24]}): {exc}")
+                break
 
     print(
         json.dumps(
             {
                 "count": len(all_jobs),
+                "queries": len(QUERIES),
+                "skipped": skipped,
                 "errors": errors,
+                "page_errors": page_errors,
                 "jobs": list(all_jobs.values()),
             },
             ensure_ascii=False,

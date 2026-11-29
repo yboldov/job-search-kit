@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import deadline  # noqa: E402
 import tracker  # noqa: E402
 
 USER_AGENT = (
@@ -40,7 +41,7 @@ def fetch(url: str, timeout: int = 20) -> tuple[int, str]:
     """Return (status, body). status 0 = network error/timeout."""
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=deadline.timeout(timeout)) as resp:
             return resp.status, resp.read(400_000).decode("utf-8", "replace")
     except urllib.error.HTTPError as exc:
         return exc.code, ""
@@ -85,7 +86,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Check vacancies for closure")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--doc-id", action="append", default=[])
+    parser.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = parser.parse_args()
+    deadline.start(args.budget)
 
     jobs = tracker.load_json(tracker.JOBS_PATH)
     if args.doc_id:
@@ -94,7 +97,11 @@ def main() -> None:
         targets = [j for j in jobs if j.get("status") in SCOPE_STATUSES and not j.get("closed")]
 
     results: list[dict[str, str]] = []
-    for job in targets:
+    not_checked = 0
+    for i, job in enumerate(targets):
+        if deadline.expired():
+            not_checked = len(targets) - i  # left as they are, checked next run
+            break
         outcome = check_url(job.get("url", ""))
         if outcome == "unknown":  # retry once after a pause: LinkedIn rate limits
             time.sleep(3)
@@ -105,6 +112,7 @@ def main() -> None:
 
     summary: dict[str, Any] = {
         "checked": len(results),
+        "not_checked": not_checked,
         "open": [r["doc_id"] for r in results if r["raw"] == "open"],
         "closed_now": [r["doc_id"] for r in results if r["raw"] == "closed"],
         "unknown": [r["doc_id"] for r in results if r["raw"] == "unknown"],

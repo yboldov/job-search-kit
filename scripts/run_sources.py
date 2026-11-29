@@ -8,6 +8,10 @@ Subcommands (all print compact JSON / lines; none of them needs a model):
       aggregators, career sites of the other companies), merges the results, drops jobs already in
       data/jobs.json, saves the candidate list to a temp file and prints a summary plus page 1 of the
       candidates. Updates data/source-health.json (last success per source, consecutive failures).
+      Collectors run in parallel (the two that read LinkedIn one after the other) inside one time budget
+      (--budget seconds, default below the agent's 10-minute command limit). A slow script stops early and
+      keeps what it found; results and health are saved after every collector. `info.seconds` has the
+      duration of each collector.
   show --page N
       Prints another page of the saved candidate list (no new requests).
   finish
@@ -22,11 +26,16 @@ Stdlib only. Usage: python3 scripts/run_sources.py collect
 from __future__ import annotations
 
 import argparse
+import copy
 import json
+import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -42,20 +51,34 @@ CANDIDATES_PATH = Path(tempfile.gettempdir()) / "job-search-candidates.json"
 PAGE_SIZE = 50
 ALERT_AFTER = 3  # consecutive failed runs before a Telegram line
 REMIND_EVERY = 7  # then a reminder once a week
-COLLECT_TIMEOUT = 900
+COLLECT_BUDGET = 480  # seconds for all collectors together; the agent's command limit is 600
+GRACE = 20  # a script with --budget stops this much before it would be killed, to print its results
+MIN_SECONDS = 5  # with less than this left a collector is not started
+FINISH_BUDGETS = {"detect_ats": 150, "check_closed": 240}  # `finish` has to fit into the same 600 seconds
+FINISH_GRACE = 45  # detect_ats may need this long to finish the company it is on
+LOCK = threading.Lock()  # held by a collector except while its script runs: health and summary are shared
 DATA_FILES = ["data/jobs.json", "data/runs.json", "data/companies.json", "data/source-health.json",
               "TRACKER.md", "docs/index.html"]
 
 
-def run_cmd(cmd: list[str], timeout: int) -> tuple[int, str, str]:
+def run_cmd(cmd: list[str], timeout: float) -> tuple[int, str, str]:
+    # own process group: on timeout the script's children (node -> gog) die too and cannot hold the pipes
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT, start_new_session=True)
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=REPO_ROOT)
-    except subprocess.TimeoutExpired:
-        return 124, "", f"timeout after {timeout}s"
-    return p.returncode, p.stdout, p.stderr
+        out, err = p.communicate(timeout=timeout)
+    except BaseException as exc:
+        try:
+            os.killpg(p.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        p.communicate()
+        if not isinstance(exc, subprocess.TimeoutExpired):
+            raise
+        return 124, "", f"timeout after {int(timeout)}s"
+    return p.returncode, out, err
 
 
-def run_json(cmd: list[str], timeout: int = COLLECT_TIMEOUT) -> dict[str, Any]:
+def run_json(cmd: list[str], timeout: float) -> dict[str, Any]:
     code, out, err = run_cmd(cmd, timeout)
     if code != 0:
         raise RuntimeError((err or out).strip()[-300:] or f"exit {code}")
@@ -107,6 +130,10 @@ class Health:
             since = str(s.get("last_success") or "")[:10] or "никогда"
             self.alerts.append(f"{name}: не работает {n} запусков подряд, последний успех {since} ({error[:80]})")
 
+    def note(self, message: str) -> None:
+        """A line for the report about a source that worked only partly."""
+        self.failed.append(message)
+
     def save(self) -> None:
         HEALTH_PATH.write_text(json.dumps(dict(sorted(self.sources.items())), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
@@ -133,6 +160,20 @@ class Ctx:
         self.api_stats: dict[str, Any] = {}
         self.detail: dict[str, tuple[int, str]] = {}  # source id -> (found this run, short text for the site)
         self.handled = False  # collector already wrote its own health record
+        self.deadline = float("inf")  # time.monotonic() value by which this collector's scripts must end
+
+    def run(self, cmd: list[str], cap: float = COLLECT_BUDGET, budget: bool = True) -> dict[str, Any]:
+        """Run a fetch script within the time left. `budget=True` also tells the script to stop by itself."""
+        left = min(cap, self.deadline - time.monotonic())
+        if left < MIN_SECONDS:
+            raise RuntimeError("не запущен: лимит времени исчерпан")
+        if budget:
+            cmd = [*cmd, "--budget", str(int(max(left - GRACE, left / 2)))]
+        LOCK.release()
+        try:
+            return run_json(cmd, left)
+        finally:
+            LOCK.acquire()
 
 
 # Source registry. To add a new source type (e.g. public Telegram channels):
@@ -143,11 +184,12 @@ class Ctx:
 COLLECTORS: list[dict[str, Any]] = []
 
 
-def collector(sid: str, group: str, label: str, toggle: bool = True) -> Any:
+def collector(sid: str, group: str, label: str, toggle: bool = True, lane: str = "", cap: float = COLLECT_BUDGET) -> Any:
     """Register a collector. `toggle=False` means the function honours per-source switches itself
-    (aggregators, search APIs: one script, many switchable sources) and reports its own health."""
+    (aggregators, search APIs: one script, many switchable sources) and reports its own health.
+    Collectors with the same `lane` run one after another (smaller `cap` first), the others in parallel."""
     def deco(fn: Any) -> Any:
-        COLLECTORS.append({"id": sid, "group": group, "label": label, "toggle": toggle, "fn": fn})
+        COLLECTORS.append({"id": sid, "group": group, "label": label, "toggle": toggle, "fn": fn, "lane": lane or sid, "cap": cap})
         return fn
     return deco
 
@@ -156,7 +198,14 @@ def collector(sid: str, group: str, label: str, toggle: bool = True) -> Any:
 def c_gmail(ctx: Ctx) -> list[dict[str, str]]:
     page, pages, out = 1, 1, []
     while page <= pages:
-        d = run_json(["node", str(SCRIPTS / "fetch_gmail_alerts.mjs"), "--since", ctx.since.replace("-", "/"), "--page", str(page)], 180)
+        try:
+            d = ctx.run(["node", str(SCRIPTS / "fetch_gmail_alerts.mjs"), "--since", ctx.since.replace("-", "/"), "--page", str(page)], 180, budget=False)
+        except Exception as exc:  # noqa: BLE001
+            if page == 1:
+                raise
+            ctx.health.fail("LinkedIn (алерты Gmail)", "linkedin", f"прочитано {page - 1} из {pages} страниц: {exc}", "gmail_alerts")
+            ctx.handled = True  # the pages already read still count
+            break
         pages = int(d.get("pages", 1))
         out += [norm(j, "LinkedIn (алерты)") for j in d.get("jobs", [])]
         page += 1
@@ -165,23 +214,29 @@ def c_gmail(ctx: Ctx) -> list[dict[str, str]]:
     return out
 
 
-@collector("linkedin_guest", "linkedin", "LinkedIn (публичный поиск)")
+# Both LinkedIn readers share a lane (parallel requests get HTTP 429); mandatory companies go first.
+@collector("linkedin_guest", "linkedin", "LinkedIn (публичный поиск)", lane="linkedin")
 def c_guest(ctx: Ctx) -> list[dict[str, str]]:
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_linkedin_guest.py"), "--seconds", str(ctx.seconds)])
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_linkedin_guest.py"), "--seconds", str(ctx.seconds)])
     if d.get("errors") and not d.get("jobs"):
         raise RuntimeError(f"все запросы упали: {d['errors'][0]}")
     ctx.info["linkedin_guest"] = len(d.get("jobs", []))
     ctx.detail["linkedin_guest"] = (len(d.get("jobs", [])), "")
+    if d.get("skipped"):  # the jobs of the searches that did run still count
+        msg = f"не успели {d['skipped']} из {d.get('queries')} поисков (лимит времени)"
+        ctx.health.fail("LinkedIn (публичный поиск)", "linkedin", msg, "linkedin_guest")
+        ctx.detail["linkedin_guest"] = (len(d.get("jobs", [])), msg)
+        ctx.handled = True
     return [norm(j, "LinkedIn") for j in d.get("jobs", [])]
 
 
-@collector("mandatory_companies", "mandatory", "Обязательные компании")
+@collector("mandatory_companies", "mandatory", "Обязательные компании", lane="linkedin", cap=300)
 def c_mandatory(ctx: Ctx) -> list[dict[str, str]]:
     since = ctx.since  # a company never checked before gets a 30-day window
     if ctx.new_must:
         since = min(since, (datetime.fromisoformat(ctx.today) - timedelta(days=30)).date().isoformat())
         ctx.info["new_must_companies_30d"] = ctx.new_must
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_mandatory_ats.py"), "--since", since])
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_mandatory_ats.py"), "--since", since])
     res: dict[str, str] = {}
     for c in d.get("checked_companies", []):
         name = f"Обязательная: {c['name']}"
@@ -218,14 +273,14 @@ def _per_source(ctx: Ctx, d: dict[str, Any], group: str, prefix: str = "", quiet
 
 @collector("aggregators", "aggregator", "Агрегаторы", toggle=False)
 def c_aggregators(ctx: Ctx) -> list[dict[str, str]]:
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_aggregators.py"), "--since", ctx.since])
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_aggregators.py"), "--since", ctx.since])
     _per_source(ctx, d, "aggregator")
     return [norm(j) for j in d.get("jobs", [])]
 
 
 @collector("company_ats", "company", "Сайты компаний")
 def c_company(ctx: Ctx) -> list[dict[str, str]]:
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_company_ats.py"), "--since", ctx.since])
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_company_ats.py"), "--since", ctx.since])
     _per_source(ctx, d, "company", "Сайт компании: ", quiet=True)
     ctx.detail["company_ats"] = (len(d.get("jobs", [])), f"{len(d.get('sources_checked', []))} сайтов проверено"
                                  + (f", {len(d.get('sources_failed', []))} не ответили" if d.get("sources_failed") else ""))
@@ -235,8 +290,10 @@ def c_company(ctx: Ctx) -> list[dict[str, str]]:
 
 @collector("api_jobs", "api", "Поисковые API", toggle=False)
 def c_api(ctx: Ctx) -> list[dict[str, str]]:
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_api_jobs.py"), "--since", ctx.since])
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_api_jobs.py"), "--since", ctx.since])
     _per_source(ctx, d, "api")
+    for line in d.get("sources_cut", []):
+        ctx.health.note(line)
     ctx.info["api_skipped"] = d.get("sources_skipped", [])
     ctx.api_stats = d.get("api_stats", {})
     for api, has_key in (d.get("keys_set") or {}).items():  # key status only, never the value
@@ -252,7 +309,7 @@ def c_telegram(ctx: Ctx) -> list[dict[str, str]]:
     channels = [c for c in search_config.load()["telegram_channels"] if c["enabled"]]
     if not channels:
         return []  # no channel switched on: nothing to read, nothing to report
-    d = run_json([ctx.py, str(SCRIPTS / "fetch_telegram.py"), "--since", ctx.since], 300)
+    d = ctx.run([ctx.py, str(SCRIPTS / "fetch_telegram.py"), "--since", ctx.since], 300, budget=False)
     _per_source(ctx, d, "telegram")
     return [norm(j) for j in d.get("jobs", [])]
 
@@ -294,7 +351,33 @@ def record_api_stats(health: Health, api_stats: dict[str, Any], fresh: list[dict
             health.alerts.append(f"{api}: израсходовано {cur['requests']} из {limit} запросов в этом месяце ({int(100 * cur['requests'] / limit)}%)")
 
 
-def collect(since_arg: str | None) -> dict[str, Any]:
+def run_collector(c: dict[str, Any], ctx: Ctx) -> list[dict[str, str]]:
+    """One collector with error isolation and health; called with LOCK held."""
+    health = ctx.health
+    try:
+        jobs = c["fn"](ctx)
+        if c["toggle"] and not ctx.handled:
+            health.ok(c["label"], c["group"], c["id"])
+        if c["id"] in ctx.detail:
+            health.sources.setdefault(c["id"], {}).update(last_found=ctx.detail[c["id"]][0], detail=ctx.detail[c["id"]][1])
+        return jobs
+    except Exception as exc:  # noqa: BLE001  one broken source never stops the others
+        health.fail(c["label"], c["group"], str(exc), c["id"] if c["toggle"] else c["id"] + "_script")
+        return []
+
+
+def merge(results: dict[str, list[dict[str, str]]]) -> tuple[int, list[dict[str, str]]]:
+    """Same URL once (registry order decides which source gets it), then drop what is already in jobs.json."""
+    seen: dict[str, dict[str, str]] = {}
+    for c in COLLECTORS:
+        for j in results.get(c["id"], []):
+            if j["url"]:
+                seen.setdefault(j["url"], j)
+    return len(seen), tracker.dedupe_candidates(list(seen.values()))
+
+
+def collect(since_arg: str | None, budget: float = COLLECT_BUDGET) -> dict[str, Any]:
+    started = time.monotonic()
     win = tracker.compute_window()
     today = win["today"]
     since = since_arg or win["default_since"]
@@ -305,31 +388,45 @@ def collect(since_arg: str | None) -> dict[str, Any]:
     disabled = set(search_config.load()["disabled"])  # switched off on the site («Поиск»)
     info = ctx.info
     info_off = sorted(disabled)
-    jobs: list[dict[str, str]] = []
+    results: dict[str, list[dict[str, str]]] = {}
+    durations: dict[str, float] = {}
+    CANDIDATES_PATH.write_text("[]", encoding="utf-8")  # never leave an older run's list behind
 
+    lanes: dict[str, list[dict[str, Any]]] = {}
     for c in COLLECTORS:
         if c["toggle"] and c["id"] in disabled:
             continue  # switched off: skipped without touching its health record
-        ctx.handled = False
-        try:
-            jobs += c["fn"](ctx)
-            if c["toggle"] and not ctx.handled:
-                health.ok(c["label"], c["group"], c["id"])
-            if c["id"] in ctx.detail:
-                health.sources.setdefault(c["id"], {}).update(last_found=ctx.detail[c["id"]][0], detail=ctx.detail[c["id"]][1])
-        except Exception as exc:  # noqa: BLE001  one broken source never stops the others
-            health.fail(c["label"], c["group"], str(exc), c["id"] if c["toggle"] else c["id"] + "_script")
+        lanes.setdefault(c["lane"], []).append(c)
 
-    # merge: same URL once, then drop what is already in jobs.json
-    seen: dict[str, dict[str, str]] = {}
-    for j in jobs:
-        if j["url"]:
-            seen.setdefault(j["url"], j)
-    merged = list(seen.values())
-    fresh = tracker.dedupe_candidates(merged)
+    def run_lane(items: list[dict[str, Any]]) -> None:
+        for c in sorted(items, key=lambda x: x["cap"]):
+            with LOCK:
+                own = copy.copy(ctx)  # shares info, detail and health; own deadline and flags
+                own.handled, own.api_stats = False, {}
+                t0 = time.monotonic()
+                own.deadline = min(started + budget, t0 + c["cap"])
+                results[c["id"]] = run_collector(c, own)
+                durations[c["id"]] = round(time.monotonic() - t0, 1)
+                ctx.api_stats.update(own.api_stats)
+                if c["id"] in health.sources:
+                    health.sources[c["id"]]["seconds"] = durations[c["id"]]
+                # saved after every collector, so a killed run keeps what it has
+                CANDIDATES_PATH.write_text(json.dumps(merge(results)[1], ensure_ascii=False), encoding="utf-8")
+                health.save()
+
+    threads = [threading.Thread(target=run_lane, args=(items,), daemon=True) for items in lanes.values()]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+
+    total, fresh = merge(results)
     record_api_stats(health, ctx.api_stats, fresh, today[:7])
     CANDIDATES_PATH.write_text(json.dumps(fresh, ensure_ascii=False), encoding="utf-8")
     health.save()
+    info["seconds"] = {c["id"]: durations[c["id"]] for c in COLLECTORS if c["id"] in durations}
+    info["seconds"]["total"] = round(time.monotonic() - started, 1)
+    info["found"] = {c["id"]: len(results[c["id"]]) for c in COLLECTORS if c["id"] in results}
 
     return {
         "window": {"since": since, "today": today, "seconds": seconds},
@@ -338,7 +435,7 @@ def collect(since_arg: str | None) -> dict[str, Any]:
         "health_alerts": health.alerts,
         "switched_off": info_off,
         "info": info,
-        "candidates_total": len(merged),
+        "candidates_total": total,
         "candidates_new": len(fresh),
         "pages": max(1, -(-len(fresh) // PAGE_SIZE)),
     }
@@ -356,12 +453,10 @@ def page_lines(page: int) -> str:
 
 def finish() -> dict[str, Any]:
     out: dict[str, Any] = {}
-    for key, cmd, timeout in [
-        ("detect_ats", [sys.executable, str(SCRIPTS / "detect_ats.py")], 600),
-        ("check_closed", [sys.executable, str(SCRIPTS / "check_closed.py")], 1200),
-    ]:
+    for key, seconds in FINISH_BUDGETS.items():
+        cmd = [sys.executable, str(SCRIPTS / f"{key}.py"), "--budget", str(seconds)]
         try:
-            out[key] = run_json(cmd, timeout)
+            out[key] = run_json(cmd, seconds + FINISH_GRACE)
         except Exception as exc:  # noqa: BLE001
             out[key] = {"error": str(exc)}
     code, so, se = run_cmd([sys.executable, str(SCRIPTS / "build_tracker.py")], 120)
@@ -384,13 +479,14 @@ def main() -> None:
     sub = ap.add_subparsers(dest="cmd", required=True)
     pc = sub.add_parser("collect")
     pc.add_argument("--since")
+    pc.add_argument("--budget", type=float, default=COLLECT_BUDGET, help="seconds for all collectors together")
     ps = sub.add_parser("show")
     ps.add_argument("--page", type=int, default=1)
     sub.add_parser("finish")
     args = ap.parse_args()
 
     if args.cmd == "collect":
-        print(json.dumps(collect(args.since), ensure_ascii=False, indent=2))
+        print(json.dumps(collect(args.since, args.budget), ensure_ascii=False, indent=2))
         print(page_lines(1))
     elif args.cmd == "show":
         print(page_lines(args.page))

@@ -3,111 +3,170 @@
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Germany",
-      "tier": 1,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Germany",
-      "tier": 1,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Netherlands",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Netherlands",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Spain",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Spain",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Portugal",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Portugal",
-      "tier": 2,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "European Union",
-      "tier": 3,
       "enabled": true,
       "where": "linkedin"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "European Union",
-      "tier": 3,
       "enabled": true,
       "where": "linkedin"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Remote",
-      "tier": 3,
       "enabled": true,
       "where": "linkedin"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "United Kingdom",
-      "tier": 4,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "United Kingdom",
-      "tier": 4,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
       "location": "Switzerland",
-      "tier": 4,
       "enabled": true,
       "where": "both"
     },
     {
       "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Switzerland",
-      "tier": 4,
       "enabled": true,
       "where": "both"
     }
   ],
   "disabled": [],
   "wishes": "",
+  "visit_sites": [
+    "wellfound.com",
+    "startup.jobs",
+    "otta.com / welcometothejungle.com",
+    "stepstone.de",
+    "xing.com",
+    "nationalevacaturebank.nl",
+    "infojobs.net",
+    "net-empregos.com",
+    "jobs.ch",
+    "remoteok",
+    "weworkremotely",
+    "workingnomads",
+    "euremotejobs",
+    "himalayas.app",
+    "jobicy.com",
+    "remotive.com",
+    "jobgether"
+  ],
+  "web_places": [
+    "Germany/Berlin/Munich",
+    "Netherlands/Amsterdam",
+    "Spain/Madrid/Barcelona",
+    "Portugal/Lisbon",
+    "European Union",
+    "Remote",
+    "United Kingdom/London",
+    "Switzerland/Zurich"
+  ],
+  "titles": [
+    "CPO",
+    "Chief Product Officer",
+    "Chief Product",
+    "Head of Product",
+    "Head of Platform",
+    "VP Product",
+    "VP Product Management",
+    "Product Director",
+    "Director of Product",
+    "Director Product Management",
+    "Group Product Manager",
+    "Group PM",
+    "Product Lead",
+    "Lead Product Manager",
+    "Senior Product Manager",
+    "Sr Product Manager",
+    "Principal Product Manager",
+    "Staff Product Manager",
+    "Senior Technical Product Manager",
+    "директор* по продукту",
+    "директор* по продуктам",
+    "продуктов* директор*",
+    "руководител* продукта",
+    "руководител* по продукту",
+    "руководител* продуктового направления",
+    "старш* продакт менеджер*",
+    "ведущ* продакт менеджер*",
+    "старш* менеджер* по продукту",
+    "ведущ* менеджер* по продукту"
+  ],
+  "title_stop": [
+    "intern",
+    "internship",
+    "trainee",
+    "junior",
+    "associate",
+    "assistant",
+    "coordinator",
+    "marketing",
+    "design",
+    "designer",
+    "analyst",
+    "owner"
+  ],
   "telegram_channels": [
     {
       "name": "example_product_jobs",
@@ -119,5 +178,13 @@
       "enabled": false,
       "added": "2026-01-15"
     }
-  ]
+  ],
+  "limits": {
+    "serpapi_queries": 8,
+    "jsearch_reserve": 4,
+    "linkedin_pages": 1,
+    "web_searches": 10,
+    "window_days": 2
+  },
+  "mandatory_query": "\"Product Manager\" OR \"Head of Product\" OR \"Product Director\" OR CPO OR \"Chief Product Officer\" OR \"Product Lead\""
 }

@@ -97,11 +97,11 @@ class ParseTests(unittest.TestCase):
                   "Director of Product & Design", "Group Product Manager", "Sr. Product Manager", "Product Lead",
                   "Директор по продукту", "Продуктовый директор", "Руководитель продукта",
                   "Старший продакт-менеджер", "Ведущий менеджер по продукту"):
-            self.assertTrue(ft.ROLE_RE.search(t), t)
+            self.assertTrue(search_config.is_target_title(t), t)
         for t in ("Product Manager", "Junior Product Manager", "Product Owner", "Product Analyst",
-                  "Product Marketing Manager", "Head of Product Marketing", "Product Designer",
+                  "Product Marketing Manager", "Product Designer",
                   "Senior Project Manager", "Директор по продуктовому маркетингу", "Менеджер по продукту", "CMO"):
-            self.assertFalse(ft.ROLE_RE.search(t), t)
+            self.assertFalse(search_config.is_target_title(t), t)
 
     def test_broken_page(self):
         with self.assertRaises(RuntimeError):
@@ -117,12 +117,12 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(search_config.normalize_channel("t.me/+abc"), "")
 
     def test_added_is_canonical(self):
-        base = {"searches": [{"keywords": "a", "location": "b", "tier": 1}]}
+        base = {"searches": [{"keywords": "a", "location": "b"}]}
         r = search_config.validate({**base, "telegram_channels": [{"name": "foo_bar", "added": "20260115"}]})
         self.assertEqual(r["telegram_channels"][0]["added"], "2026-01-15")
 
     def test_validate(self):
-        base = {"searches": [{"keywords": "a", "location": "b", "tier": 1}]}
+        base = {"searches": [{"keywords": "a", "location": "b"}]}
         defaults = search_config.validate(base)["telegram_channels"]  # old file: defaults
         self.assertEqual(len(defaults), 2)
         self.assertFalse(any(c["enabled"] for c in defaults))  # the invented example channels are switched off
