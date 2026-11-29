@@ -1,11 +1,13 @@
 [Unit]
-Description=Cover letter worker (one OpenClaw model call per request)
+Description=Cover letter worker (one model call per request)
 After=docker.service
 Requires=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 -I -B /opt/sites/Job-Search/scripts/cover_letter_worker.py
+# Your model command: reads the prompt on stdin, prints the letter.
+Environment="JOB_SEARCH_MODEL_CMD=docker exec my-agent my-agent-cli complete"
+ExecStart=/usr/bin/python3 -I -B /opt/job-search/scripts/cover_letter_worker.py
 TimeoutStartSec=15min
 Nice=10
 UMask=0077
