@@ -420,7 +420,7 @@ def _site_fields(item: dict[str, Any], who: str) -> dict[str, Any]:
         except ValueError:
             good = False
         if not good:
-            raise ValueError(f"{who}: страница вакансий должна начинаться с http:// или https:// (или оставь поле пустым)")
+            raise ValueError(f"{who}: страница вакансий должна начинаться с http:// или https:// (или оставьте поле пустым)")
         out["careers_url"] = url
     if "search_places" in item:
         raw = item["search_places"]
@@ -452,7 +452,7 @@ def merge_site_companies(current: list[dict[str, Any]], items: Any, today: str) 
         if doc_id:
             row = by_id.get(doc_id) if isinstance(doc_id, str) else None
             if row is None or doc_id in seen:
-                raise ValueError("Компания не найдена или указана дважды: обнови страницу")
+                raise ValueError("Компания не найдена или указана дважды: обновите страницу")
             seen.add(doc_id)
             who = str(row.get("name") or doc_id)
             fields = _site_fields(item, who)
@@ -471,9 +471,9 @@ def merge_site_companies(current: list[dict[str, Any]], items: Any, today: str) 
         name = _site_text(item.get("name", ""), "Название компании", 80)
         key = company_key(name)
         if not key:
-            raise ValueError("Укажи название новой компании")
+            raise ValueError("Укажите название новой компании")
         if '"' in name:
-            raise ValueError(f"{name}: убери кавычки из названия")
+            raise ValueError(f"{name}: уберите кавычки из названия")
         if key in names:
             raise ValueError(f"Компания «{name}» уже есть в списке")
         names.add(key)
@@ -488,7 +488,7 @@ def merge_site_companies(current: list[dict[str, Any]], items: Any, today: str) 
         seen.add(new_id)
     total = sum(1 for c in companies if c.get("must_check"))
     if total > MAX_MANDATORY and total > sum(1 for c in current if c.get("must_check")):
-        raise ValueError(f"Обязательных компаний не может быть больше {MAX_MANDATORY}: выключи лишние")
+        raise ValueError(f"Обязательных компаний не может быть больше {MAX_MANDATORY}: выключите лишние")
     return companies
 
 

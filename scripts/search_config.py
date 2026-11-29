@@ -123,7 +123,7 @@ MAX_MANDATORY_QUERY_CHARS = 300
 
 # The one title filter of every scripted source that has one (company sites, search APIs, aggregators,
 # Telegram, mandatory companies); LinkedIn alerts and public search are not filtered. A phrase matches whole
-# words, ignoring case, punctuation, «of» and «the» («Director of HR» = «Director, HR»); `*` ends a word
+# words, ignoring case, punctuation, «of» and «the» («Director of Product» = «Director, Product»); `*` ends a word
 # stem («директор*»). `title_stop` words reject a matching title unless it also names a senior level.
 DEFAULT_TITLES: list[str] = [
     # example profile: product management leaders and senior managers
@@ -245,7 +245,7 @@ def _validate_mandatory_query(raw: Any) -> str:
             if depth < 0:
                 break
     if depth or quoted:
-        raise ValueError(f"{what}: проверь скобки и кавычки, каждая открытая должна быть закрыта")
+        raise ValueError(f"{what}: проверьте скобки и кавычки, каждая открытая должна быть закрыта")
     return query
 
 
