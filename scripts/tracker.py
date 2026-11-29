@@ -80,6 +80,8 @@ def normalize_pair(company: str, title: str) -> tuple[str, str]:
 
 def compute_window(ref_date: date | None = None) -> dict[str, Any]:
     """Compute search window and one-time expansion flags from runs.json and companies.json."""
+    import search_config
+
     now_date = ref_date or today_utc()
     runs = load_json(RUNS_PATH)
     companies = load_json(COMPANIES_PATH)
@@ -89,7 +91,7 @@ def compute_window(ref_date: date | None = None) -> dict[str, Any]:
     else:
         latest_str = max(r["date"] for r in runs if r.get("date"))
         latest_date = date.fromisoformat(latest_str)
-        base_start = latest_date - timedelta(days=2)
+        base_start = latest_date - timedelta(days=search_config.load()["limits"]["window_days"])
 
     checked_history = " ".join(str(r.get("must_checked", "")) for r in runs).lower()
     new_must_companies = [
@@ -263,7 +265,7 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     added: list[dict[str, Any]] = []
     warnings: list[str] = []
     for item in unique:
-        for req in ("title", "company", "country", "tier", "role", "url", "source", "note"):
+        for req in ("title", "company", "country", "role", "url", "source", "note"):
             if req not in item or item[req] in ("", None):
                 raise ValueError(f"Missing required field '{req}' in job: {item}")
 
@@ -287,7 +289,6 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
             "title": item["title"],
             "company": item["company"],
             "country": item["country"],
-            "tier": int(item["tier"]),
             "location": item.get("location", ""),
             "format": item.get("format", "офис"),
             "role": item["role"],
@@ -347,8 +348,6 @@ def add_companies(items: list[dict[str, Any]]) -> dict[str, Any]:
             reason = "name and country are required"
         elif company_key(name) in names:
             reason = "already listed"
-        elif re.search(r"\bclient\b|\(via ", name, re.I):
-            reason = "agency client row"
         if reason:
             skipped.append({"name": name, "reason": reason})
             continue
@@ -372,6 +371,127 @@ def add_companies(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {"added": added, "skipped": skipped}
 
 
+# --- mandatory companies edited on the site («Поиск» → «Компании») ---------------------------------
+
+MAX_MANDATORY = 40
+MAX_SEARCH_PLACES = 6
+MAX_AGE_DAYS_RANGE = (1, 30)
+
+
+def site_companies(companies: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The rows the site shows (mandatory now or switched off there), with only the fields it needs."""
+    out: list[dict[str, Any]] = []
+    for c in companies:
+        if not (c.get("must_check") or c.get("mandatory_listed")):
+            continue
+        row = {"doc_id": c.get("doc_id", ""), "name": c.get("name", ""), "must_check": bool(c.get("must_check")),
+               "careers_url": c.get("careers_url") or "",
+               "search_places": c["search_places"] if isinstance(c.get("search_places"), list) else [],
+               "check_scope": c.get("check_scope") or ""}
+        if "max_age_days" in c:
+            row["max_age_days"] = c["max_age_days"]
+        out.append(row)
+    return out
+
+
+def _site_text(value: Any, what: str, limit: int, multiline: bool = False) -> str:
+    if not isinstance(value, str):
+        raise ValueError(f"{what}: нужен текст")
+    text = value.replace("\r\n", "\n").strip()
+    if len(text) > limit:
+        raise ValueError(f"{what}: не длиннее {limit} знаков")
+    if any(ord(ch) < 32 and not (multiline and ch == "\n") for ch in text):
+        raise ValueError(f"{what}: в тексте есть недопустимый символ")
+    return text
+
+
+def _site_fields(item: dict[str, Any], who: str) -> dict[str, Any]:
+    """Clean values of the editable fields present in `item`."""
+    out: dict[str, Any] = {}
+    if "must_check" in item:
+        if not isinstance(item["must_check"], bool):
+            raise ValueError(f"{who}: переключатель должен быть «вкл» или «выкл»")
+        out["must_check"] = item["must_check"]
+    if "careers_url" in item:
+        url = _site_text(item["careers_url"], f"{who}, страница вакансий", 500)
+        try:
+            parsed = urlparse(url)
+            good = not url or (parsed.scheme in ("http", "https") and bool(parsed.netloc) and not re.search(r"\s", url))
+        except ValueError:
+            good = False
+        if not good:
+            raise ValueError(f"{who}: страница вакансий должна начинаться с http:// или https:// (или оставь поле пустым)")
+        out["careers_url"] = url
+    if "search_places" in item:
+        raw = item["search_places"]
+        if not isinstance(raw, list):
+            raise ValueError(f"{who}: места поиска должны быть списком")
+        places = [_site_text(x, f"{who}, место поиска", 80) for x in raw]
+        places = list(dict.fromkeys(x for x in places if x))
+        if len(places) > MAX_SEARCH_PLACES:
+            raise ValueError(f"{who}: не больше {MAX_SEARCH_PLACES} мест поиска")
+        out["search_places"] = places
+    if "check_scope" in item:
+        out["check_scope"] = _site_text(item["check_scope"], f"{who}, пометка для агента", 600, multiline=True)
+    return out
+
+
+def merge_site_companies(current: list[dict[str, Any]], items: Any, today: str) -> list[dict[str, Any]]:
+    """data/companies.json with the edits from the site merged in; raises ValueError (Russian message).
+
+    Rows are matched by doc_id and only the editable fields change; an item without doc_id is a new
+    mandatory company. No row and no other field is ever removed."""
+    if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+        raise ValueError("Ожидался список компаний")
+    companies = [dict(c) for c in current]
+    by_id = {c.get("doc_id"): c for c in companies if c.get("doc_id")}
+    names = {company_key(str(c.get("name", ""))) for c in companies}
+    seen: set[str] = set()
+    for item in items:
+        doc_id = item.get("doc_id")
+        if doc_id:
+            row = by_id.get(doc_id) if isinstance(doc_id, str) else None
+            if row is None or doc_id in seen:
+                raise ValueError("Компания не найдена или указана дважды: обнови страницу")
+            seen.add(doc_id)
+            who = str(row.get("name") or doc_id)
+            fields = _site_fields(item, who)
+            if "max_age_days" in item and "max_age_days" in row:  # only a company that already has the setting
+                age, (low, high) = item["max_age_days"], MAX_AGE_DAYS_RANGE
+                if isinstance(age, bool) or not isinstance(age, int) or not low <= age <= high:
+                    raise ValueError(f"{who}: «не старше, дней» это целое число от {low} до {high}")
+                fields["max_age_days"] = age
+            listed = bool(row.get("must_check"))
+            for key, value in fields.items():
+                if key in row or value not in ("", []):  # do not add empty fields to a row
+                    row[key] = value
+            if listed or row.get("must_check"):
+                row["mandatory_listed"] = True  # a switched-off company stays visible on the site
+            continue
+        name = _site_text(item.get("name", ""), "Название компании", 80)
+        key = company_key(name)
+        if not key:
+            raise ValueError("Укажи название новой компании")
+        if '"' in name:
+            raise ValueError(f"{name}: убери кавычки из названия")
+        if key in names:
+            raise ValueError(f"Компания «{name}» уже есть в списке")
+        names.add(key)
+        fields = {k: v for k, v in _site_fields(item, name).items() if v not in ("", [])}
+        base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:64] or "company"
+        new_id, counter = base, 2
+        while new_id in by_id:
+            new_id, counter = f"{base}-{counter}", counter + 1
+        record = {"doc_id": new_id, "name": name, **fields, "must_check": True, "mandatory_listed": True, "added": today}
+        companies.append(record)
+        by_id[new_id] = record
+        seen.add(new_id)
+    total = sum(1 for c in companies if c.get("must_check"))
+    if total > MAX_MANDATORY and total > sum(1 for c in current if c.get("must_check")):
+        raise ValueError(f"Обязательных компаний не может быть больше {MAX_MANDATORY}: выключи лишние")
+    return companies
+
+
 def search_notes() -> str:
     """What was changed on the site («Поиск») that the daily run must respect."""
     import search_config
@@ -389,6 +509,10 @@ def search_notes() -> str:
     lines.append(f"linkedin_searches_enabled: {sum(1 for s in cfg['searches'] if s['enabled'])} of {len(cfg['searches'])}")
     disabled = [f"{d} ({search_config.KNOWN_SOURCES[d][0]})" for d in cfg["disabled"]]
     lines.append("sources_switched_off: " + (", ".join(disabled) if disabled else "none"))
+    budget = cfg["limits"]["web_searches"]
+    lines.append(f"web_searches_budget: {budget}" + ("" if budget else " (skip web search and say so in the notification)"))
+    lines.append("web_search_places: " + ("; ".join(cfg["web_places"]) or "none"))
+    lines.append("visit_sites: " + ("; ".join(cfg["visit_sites"]) or "none"))
     lines.append("wishes:")
     lines.append(cfg["wishes"] or "(none)")
     return "\n".join(lines)

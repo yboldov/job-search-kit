@@ -15,8 +15,10 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+import deadline
 from fetch_linkedin_guest import is_excluded_location  # noqa: F401  (re-exported)
-from fetch_mandatory_ats import in_window, is_target_title, parse_iso_date  # noqa: F401
+from fetch_mandatory_ats import in_window, parse_iso_date  # noqa: F401
+from search_config import is_target_title  # noqa: F401
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
@@ -52,7 +54,7 @@ NOT_SLUGS = {"j", "oneclick-ui", "embed", "api", "v1", "www", "static", "assets"
 
 def http_get(url: str, timeout: int = 20) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json,text/html,*/*"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=deadline.timeout(timeout)) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 

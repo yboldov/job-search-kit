@@ -9,31 +9,23 @@ from __future__ import annotations
 import argparse
 import html
 import json
-import re
 import urllib.request
 from datetime import datetime, timezone
 from typing import Any
 
+import deadline
 import search_config
-from fetch_mandatory_ats import EU_COUNTRIES, is_target_title
+from fetch_linkedin_guest import is_excluded_location
+from search_config import is_target_title
 
 USER_AGENT = (
     "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
     "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 )
 
-TARGET_RE = re.compile(
-    r"\b(?:cpo|chief product officer|head of product|vp,? (?:of )?product|vice president,? (?:of )?product|"
-    r"product director|director,? (?:of )?product|product lead|group product manager|group pm|"
-    r"(?:senior|sr\.?|lead|principal|staff) (?:technical )?product manager)\b"
-    r"(?!\s*(?:marketing|design|engineering|support|security|analy))",
-    re.I,
-)
-
-
 def http_get(url: str, timeout: int = 12) -> str:
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json,text/html"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=deadline.timeout(timeout)) as resp:
         return resp.read().decode("utf-8", errors="replace")
 
 
@@ -44,7 +36,7 @@ def check_remoteok(since: str) -> list[dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         title = item.get("position", "")
-        if not TARGET_RE.search(title):
+        if not is_target_title(title):
             continue
         posted = str(item.get("date", ""))[:10]
         if posted and posted < since:
@@ -68,7 +60,7 @@ def check_himalayas(since: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for item in data.get("jobs", []):
         title = item.get("title", "")
-        if not TARGET_RE.search(title):
+        if not is_target_title(title):
             continue
         pub_ts = item.get("pubDate")
         posted = ""
@@ -97,7 +89,7 @@ def check_workingnomads(since: str) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for item in data:
         title = item.get("title", "")
-        if not TARGET_RE.search(title):
+        if not is_target_title(title):
             continue
         posted = str(item.get("pub_date", ""))[:10]
         if posted and posted < since:
@@ -115,20 +107,6 @@ def check_workingnomads(since: str) -> list[dict[str, Any]]:
     return out
 
 
-# Remote feeds often list "USA only" or "China": keep only places workable from the target geography.
-GEO_OK = (
-    "anywhere", "worldwide", "global", "emea", "europe", "european",
-    "united kingdom", "uk", "switzerland",
-) + EU_COUNTRIES
-_GEO_WORD_RE = re.compile(r"\b(?:%s)\b" % "|".join(re.escape(g) for g in GEO_OK), re.I)
-
-
-def geo_ok(location: str) -> bool:
-    if not location.strip():
-        return True
-    return bool(_GEO_WORD_RE.search(location))
-
-
 def check_jobicy(since: str) -> list[dict[str, Any]]:
     """Jobicy: free API, must credit Jobicy and link to the original job URL."""
     data = json.loads(http_get("https://jobicy.com/api/v2/remote-jobs?count=100&industry=management"))
@@ -138,7 +116,7 @@ def check_jobicy(since: str) -> list[dict[str, Any]]:
         geo = item.get("jobGeo", "")
         if isinstance(geo, list):
             geo = ", ".join(geo)
-        if not is_target_title(title) or not geo_ok(geo):
+        if not is_target_title(title) or is_excluded_location(geo):  # another country is no reason to reject (data/rules.md)
             continue
         posted = str(item.get("pubDate", ""))[:10]
         if posted and posted < since:
@@ -163,7 +141,7 @@ def check_remotive(since: str) -> list[dict[str, Any]]:
     for item in data.get("jobs", []):
         title = html.unescape(item.get("title", ""))
         geo = item.get("candidate_required_location", "")
-        if not is_target_title(title) or not geo_ok(geo):
+        if not is_target_title(title) or is_excluded_location(geo):  # another country is no reason to reject (data/rules.md)
             continue
         posted = str(item.get("publication_date", ""))[:10]
         if posted and posted < since:
@@ -184,7 +162,9 @@ def check_remotive(since: str) -> list[dict[str, Any]]:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--since", default="2026-11-15")
+    parser.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = parser.parse_args()
+    deadline.start(args.budget)
 
     sources_checked: list[str] = []
     sources_failed: list[str] = []
@@ -201,6 +181,9 @@ def main() -> None:
     disabled = set(search_config.load()["disabled"])  # switched off on the site («Поиск»)
     for name, fn in checks:
         if name in disabled:
+            continue
+        if deadline.expired():
+            sources_failed.append(f"{name}: не успели: лимит времени")
             continue
         try:
             items = fn()

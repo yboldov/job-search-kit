@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+import deadline
 from ats_common import ADAPTERS, ATS_LABELS, in_window, is_excluded_location, is_target_title
 
 COMPANIES = Path(__file__).resolve().parent.parent / "data" / "companies.json"
@@ -23,7 +24,9 @@ COMPANIES = Path(__file__).resolve().parent.parent / "data" / "companies.json"
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-11-15")
+    ap.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = ap.parse_args()
+    deadline.start(args.budget)
 
     companies = json.loads(COMPANIES.read_text(encoding="utf-8"))
     checked: list[str] = []
@@ -32,6 +35,9 @@ def main() -> None:
     for c in companies:
         ats = c.get("ats")
         if c.get("must_check") or c.get("skip_ats") or ats not in ADAPTERS or not c.get("ats_slug"):
+            continue
+        if deadline.expired():
+            failed.append(f"{c['name']}: не успели: лимит времени")
             continue
         try:
             raw = ADAPTERS[ats](c["ats_slug"])

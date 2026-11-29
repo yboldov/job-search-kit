@@ -24,12 +24,13 @@ Exclude:
 - closed/expired postings — check the apply page is still open before adding.
 Company size is not a filter: take it into account in the assessment.
 
-## Geography (display priority; search depth is the same)
-- **tier 1:** Germany — office, hybrid, remote.
-- **tier 2:** Netherlands, Spain, Portugal — office, hybrid, remote.
-- **tier 3:** other EU countries (any format, with relocation) and remote jobs workable from the EU. Skip remote jobs restricted to one country outside tiers 1–4.
-- **tier 4:** United Kingdom and Switzerland — office, hybrid, relocation. Skip jobs that state they offer no visa or work-permit sponsorship when the candidate needs it.
-- **Any other country** (not listed in tiers 1–4, e.g. Norway, Asia, the Americas): geography alone is not a reason to reject. If the role passes every other rule here (roles, exclusions, language, remote eligibility), add it with `tier: 3` and start the `note` with «Вне основных географий: <страна>.» (after `★ обязательная компания`, if present). Do not run extra searches for these countries. A narrower company `check_scope` still wins for that company (EU only, named cities, a named country list). A `check_scope` that only says «Локации tier 1–4» does not exclude other countries.
+## Geography (main locations, most wanted first; search depth is the same)
+- **Germany** — office, hybrid, remote.
+- **Netherlands, Spain, Portugal** — office, hybrid, remote.
+- **Other EU countries** (any format, with relocation) and remote jobs workable from the EU. Skip remote jobs restricted to one country outside these main locations.
+- **United Kingdom and Switzerland** — office, hybrid, relocation. Skip jobs that state they offer no visa or work-permit sponsorship when the candidate needs it.
+- **Any other country** (outside the main locations above, e.g. Norway, Asia, the Americas): geography alone is not a reason to reject. If the role passes every other rule here (roles, exclusions, language, remote eligibility), add it and start the `note` with «Вне основных географий: <страна>.» (after `★ обязательная компания`, if present). Do not run extra searches for these countries. A narrower company `check_scope` still wins for that company (EU only, named cities, a named country list). A `check_scope` that only says «Основные локации» does not exclude other countries.
+- In `score`, the geography part follows this order: Germany highest, then the Netherlands/Spain/Portugal, other EU countries and remote, the United Kingdom and Switzerland, other countries lowest. There is no separate priority field: the score orders the tracker.
 - **Excluded locations: the United States — never add** (office, hybrid, relocation or US-only remote). This applies to mandatory companies too, whatever their `check_scope` says. Keep the list in step with `EXCLUDED_LOCATIONS` in `scripts/fetch_linkedin_guest.py`.
 
 Exception: mandatory companies follow their `check_scope` (PROMPT.md source 0), which can narrow or widen geography. Ignore salary.
@@ -44,11 +45,12 @@ While you read the description, fill `assessment` (all text in Russian) against 
 - `verdict`: `apply` at score ≥ 70, `caution` at 45–69, `skip` below 45.
 - `summary`: one line, why this score. `strengths` 1–4 (what matches), `gaps` 0–4 (what is missing), `red_flags` 0–3 (things that can sink the application: required local language, no visa sponsorship, US working hours, project management in disguise, agency gig, description not opened).
 - If the description did not open, set the score from the title only, cap it at 60 and put «описание не открылось» in `red_flags`.
+- No web addresses in `summary`, `strengths`, `gaps`, `red_flags` or `note`: the card already links to the vacancy.
 - The site reads the resume tag from `note` (see PROMPT.md «Validation and storage»). Assessment never changes the hard rules above: those jobs are still not added.
 
 ## Learning from rejections
 Before screening run `python3 scripts/tracker.py rejections`. It prints how many jobs were rejected per reason and the 15 latest ones with the reason (the user's codes `local_language`, `company_too_big`, `wrong_role`, `wrong_country`, `wrong_industry`, `closed`, `other`, or old free-text notes).
-- A candidate that looks like a rejected one (same reason: e.g. the same kind of company, role or language demand) is still added, never dropped silently. Lower its score by 15–30, set `verdict: "skip"` if the score falls below 45, and put the link in `summary`, e.g. «как отклонённая <компания>: нужен нидерландский».
+- A candidate that looks like a rejected one (same reason: e.g. the same kind of company, role or language demand) is still added, never dropped silently. Lower its score by 15–30, set `verdict: "skip"` if the score falls below 45, and name the connection in `summary` in words, e.g. «как отклонённая <компания>: нужен нидерландский» (a company name, never a web address).
 - Hard rules in this file (roles, language, excluded locations, industries) stay hard: those jobs are not added at all.
 - Never edit the user's marks or notes because of this.
 

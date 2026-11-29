@@ -48,7 +48,7 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(cl.extract_letter("Plain letter"), "Plain letter")
 
     def test_linkedin_guest_url(self):
-        u = cl.description_url("https://www.linkedin.com/jobs/view/hr-head-at-x-4495562777/?trk=1")
+        u = cl.description_url("https://www.linkedin.com/jobs/view/product-head-at-x-4495562777/?trk=1")
         self.assertTrue(u.endswith("/jobPosting/4495562777"))
 
 

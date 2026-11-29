@@ -38,25 +38,6 @@ USER_AGENT = (
 MAX_PAGES = 5
 TIMEOUT = 20
 
-# Roles that open a post as a candidate (title only; example profile: product management). Keep in step with
-# data/rules.md: senior near matches that the rules say must be opened (e.g. Product Lead) pass too.
-ROLE_RE = re.compile(
-    r"""\b(
-    cpo|chief\s+product\s+officer
-    |head\s+of\s+(product|platform)
-    |(vp|vice\s+president),?\s+(of\s+)?product
-    |product\s+director|director,?\s+(of\s+)?product
-    |group\s+product\s+manager|group\s+pm
-    |product\s+lead
-    |(senior|sr\.?|lead|principal|staff)\s+(technical\s+)?product\s+manager
-    )\b(?!\s*(?:marketing|design|engineering|support|security|analy))
-    |директор\w*\s+по\s+продукт(?:у|ам)\b
-    |продуктов\w+\s+директор
-    |руководител\w*\s+(?:по\s+продукту|продукта|продуктов(?:ого|ой)\s+(?:направления|отдела|команды|группы)
-        |(?:направления|отдела|группы)\s+(?:продукта|продуктов))\b
-    |(?:старш\w+|ведущ\w+)\s+(?:продакт[\s-]?менеджер|менеджер\w*\s+(?:по\s+)?продукт(?:а|у|ам|ов)?\b)""",
-    re.I | re.X,
-)
 LOC_START_RE = re.compile(r"^(remote|on-?site|hybrid|office|офис|гибрид|удал)", re.I)
 CITY_COUNTRY_RE = re.compile(r"^[A-Z][\w .'’-]+, [A-Z][\w .'’-]+\.?$")
 SALARY_RE = re.compile(r"^\s*[€$£]\s*[\d.,]+\s*[KkКк]?(\s*[–-]\s*[€$£]?\s*[\d.,]+\s*[KkКк]?)?\.?\s*")
@@ -212,7 +193,7 @@ def post_to_jobs(post: dict[str, Any], channel: str) -> list[dict[str, str]]:
     out = []
     for t in titles:
         title = clean(t, 120)
-        if title and ROLE_RE.search(title):
+        if title and search_config.is_target_title(title):  # data/search.json, one list for every source
             out.append({"title": title, "company": company, "location": location, "posted": posted,
                         "url": url, "source": f"Telegram: @{channel}"})
     return out

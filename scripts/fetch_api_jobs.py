@@ -6,11 +6,13 @@ Keys are read from environment variables or from a KEY=value file outside the re
   SERPAPI_KEY, JSEARCH_KEY (RapidAPI), JOOBLE_KEY, CAREERJET_KEY
   file: $JOB_SEARCH_KEYS_FILE (default ~/.config/job-search/keys.env). Keys never go into the repository.
 Careerjet wants a Referer header: set JOB_SEARCH_SITE_URL to the address of your site.
-Queries come from the enabled searches in data/search.json (most important tier first, at most
---max-queries per run, default 8, so SerpApi's 250 free searches a month last).
-JSearch takes over only the searches SerpApi answered with nothing or could not answer (at most --max-reserve per run); --all forces it for every search.
+Queries come from the enabled searches in data/search.json, in their order on the site (top first): SerpApi takes at most
+--max-queries per run (default: `limits.serpapi_queries`, 8, so its 250 free searches a month last; 0 means no
+SerpApi and no JSearch searches), Careerjet and Jooble take all of them.
+JSearch takes over only the searches SerpApi answered with nothing or could not answer (at most --max-reserve per run,
+default `limits.jsearch_reserve`); --all forces it for every search.
 
-Usage: python3 scripts/fetch_api_jobs.py --since 2026-11-26 [--max-queries 8] [--all]
+Usage: python3 scripts/fetch_api_jobs.py --since 2026-11-26 [--max-queries 9] [--max-reserve 4] [--all]
 """
 
 from __future__ import annotations
@@ -20,12 +22,15 @@ import base64
 import json
 import os
 import re
+import threading
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import deadline
 import search_config
 from ats_common import in_window, is_excluded_location, is_target_title
 
@@ -56,7 +61,7 @@ def http_json(url: str, headers: dict[str, str] | None = None, body: dict[str, A
     if data:
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=deadline.timeout(timeout)) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
@@ -91,6 +96,8 @@ def iso_date(v: Any) -> str:
 COUNTRY = [("germany", "de"), ("berlin", "de"), ("munich", "de"), ("netherlands", "nl"), ("amsterdam", "nl"),
            ("spain", "es"), ("madrid", "es"), ("barcelona", "es"), ("portugal", "pt"), ("lisbon", "pt"),
            ("united kingdom", "gb"), ("london", "gb"), ("switzerland", "ch"), ("zurich", "ch")]
+SERP_TIMEOUT = 90  # an uncached Google Jobs search can take more than a minute
+SERP_PARALLEL = 3
 # Country code -> value of the Google Jobs `gl` parameter sent to SerpApi. Remove a country if the API refuses it.
 SERP_GL = {"de": "de", "nl": "nl", "es": "es", "pt": "pt", "gb": "uk", "ch": "ch"}
 
@@ -105,7 +112,7 @@ def serpapi(key: str, s: dict[str, Any]) -> list[dict[str, str]]:
     gl = SERP_GL.get(country_of(s["location"]))
     if gl:
         params.update(location=s["location"], gl=gl)
-    d = http_json("https://serpapi.com/search.json?" + urllib.parse.urlencode(params), timeout=60)
+    d = http_json("https://serpapi.com/search.json?" + urllib.parse.urlencode(params), timeout=SERP_TIMEOUT)
     if d.get("error") and "hasn't returned any results" not in str(d["error"]):
         raise RuntimeError(str(d["error"])[:150])
     out = []
@@ -156,19 +163,26 @@ def careerjet(key: str, kw: str, loc: str) -> list[dict[str, str]]:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--since", default="2026-11-15")
-    ap.add_argument("--max-queries", type=int, default=8)
-    ap.add_argument("--max-reserve", type=int, default=4, help="searches per run that JSearch may take over")
+    ap.add_argument("--max-queries", type=int, help="searches for SerpApi / JSearch (default: set on the site)")
+    ap.add_argument("--max-reserve", type=int, help="searches per run that JSearch may take over (default: set on the site)")
     ap.add_argument("--all", action="store_true", help="run JSearch for every search, not only as a reserve")
+    ap.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = ap.parse_args()
+    deadline.start(args.budget)
 
     cfg = search_config.load()
+    if args.max_queries is None:
+        args.max_queries = cfg["limits"]["serpapi_queries"]
+    if args.max_reserve is None:
+        args.max_reserve = cfg["limits"]["jsearch_reserve"]
     disabled = set(cfg["disabled"])
     keys = load_keys()
-    searches = sorted((s for s in cfg["searches"] if s["enabled"] and s["where"] in ("both", "google")),
-                      key=lambda s: s["tier"])[: args.max_queries]
+    all_searches = [s for s in cfg["searches"] if s["enabled"] and s["where"] in ("both", "google")]  # page order = priority
+    searches = all_searches[: args.max_queries]  # SerpApi and JSearch have monthly quotas; Careerjet and Jooble get all
     checked: list[str] = []
     failed: list[str] = []
     skipped: list[str] = []
+    cut: list[str] = []  # searches not run because of the time budget
     jobs: list[dict[str, str]] = []
 
     api_stats: dict[str, dict[str, Any]] = {}  # per API: requests, errors, raw results, and the same per search
@@ -176,10 +190,13 @@ def main() -> None:
     def search_id(q: dict[str, Any]) -> str:
         return f"{q['location']} | {q['keywords'][:40]}"
 
+    lock = threading.Lock()  # the APIs run in parallel threads
+
     def bump(name: str, q: dict[str, Any], **kw: int) -> None:
-        for d in (api_stats.setdefault(name, {}), api_stats[name].setdefault("by_search", {}).setdefault(search_id(q), {})):
-            for k, v in kw.items():
-                d[k] = d.get(k, 0) + v
+        with lock:
+            for d in (api_stats.setdefault(name, {}), api_stats[name].setdefault("by_search", {}).setdefault(search_id(q), {})):
+                for k, v in kw.items():
+                    d[k] = d.get(k, 0) + v
 
     def has(name: str, key_name: str) -> bool:
         if name in disabled:
@@ -194,9 +211,14 @@ def main() -> None:
         """One query; None on error. Errors never contain the key. Out of quota stops the source."""
         if stat.get("stop"):
             return None
+        if deadline.expired():
+            with lock:
+                stat["cut"] = stat.get("cut", 0) + 1
+            return None
         try:
             r = fn(keys[key_name], s)
-            stat["worked"] = stat.get("worked", 0) + 1
+            with lock:
+                stat["worked"] = stat.get("worked", 0) + 1
             bump(name, s, requests=1, results=len(r))
             for j in r:
                 j["_api"], j["_s"] = name, search_id(s)  # removed before printing
@@ -209,7 +231,9 @@ def main() -> None:
                 stat["stop"] = True
             return None
 
-    def finish(name: str, stat: dict[str, Any]) -> None:
+    def finish(name: str, stat: dict[str, Any], total: int = len(searches)) -> None:
+        if stat.get("cut"):
+            cut.append(f"{name}: не успели {stat['cut']} из {total} поисков (лимит времени)")
         if stat.get("worked", 0) == 0 and stat.get("errors"):
             failed.append(f"{name}: {stat['errors'][0]}")
         elif stat.get("worked", 0):
@@ -220,34 +244,42 @@ def main() -> None:
     # SerpApi first; JSearch is the reserve: it takes over a search that SerpApi answered with nothing
     # (Google Jobs can be empty for a search) or could not answer, at most --max-reserve per run
     # (the free JSearch plan is small). With --all JSearch runs every search.
+    # SerpApi searches are slow, so a few run at once; Careerjet and Jooble run beside them.
     serp_on, js_on = has("SerpApi", "SERPAPI_KEY"), has("JSearch", "JSEARCH_KEY")
     st_serp: dict[str, Any] = {}
     st_js: dict[str, Any] = {}
+    free = [(name, key_name, fn, {}) for name, key_name, fn in (
+        ("Careerjet", "CAREERJET_KEY", lambda k, q: careerjet(k, q["keywords"], q["location"])),
+        ("Jooble", "JOOBLE_KEY", lambda k, q: jooble(k, q["keywords"], q["location"])),
+    ) if has(name, key_name)]
+
+    def run_all(name: str, key_name: str, fn: Any, stat: dict[str, Any]) -> list[dict[str, str]]:
+        return [j for s in all_searches for j in call(name, key_name, fn, s, stat) or []]
+
+    serp_jobs: list[dict[str, str]] = []
+    js_jobs: list[dict[str, str]] = []
     js_used = 0
-    for s in searches:
-        got = call("SerpApi", "SERPAPI_KEY", serpapi, s, st_serp) if serp_on else None
-        jobs.extend(got or [])
-        cap = len(searches) if (args.all or not serp_on) else args.max_reserve  # no SerpApi: JSearch does all
-        if js_on and (args.all or not got) and js_used < cap and not st_js.get("stop"):
-            js_used += 1
-            jobs.extend(call("JSearch", "JSEARCH_KEY", jsearch, s, st_js) or [])
+    with ThreadPoolExecutor(max_workers=SERP_PARALLEL) as serp_pool, ThreadPoolExecutor(max_workers=2) as free_pool:
+        free_runs = [free_pool.submit(run_all, *args_) for args_ in free]
+        serp_runs = [serp_pool.submit(call, "SerpApi", "SERPAPI_KEY", serpapi, s, st_serp) if serp_on else None for s in searches]
+        for s, run_ in zip(searches, serp_runs):  # in page order: the reserve goes to the most important searches
+            got = run_.result() if run_ else None
+            serp_jobs.extend(got or [])
+            cap = len(searches) if (args.all or not serp_on) else args.max_reserve  # no SerpApi: JSearch does all
+            if js_on and (args.all or not got) and js_used < cap and not st_js.get("stop"):
+                if not deadline.expired():
+                    js_used += 1
+                js_jobs.extend(call("JSearch", "JSEARCH_KEY", jsearch, s, st_js) or [])
+        free_jobs = [r.result() for r in free_runs]
     finish("SerpApi", st_serp)
     finish("JSearch", st_js)
-    if js_on and not js_used:
-        skipped.append("JSearch: запасной, не понадобился")
+    if js_on and not js_used and not st_js.get("cut"):
+        skipped.append("JSearch: запасной, не понадобился" if searches else "JSearch: 0 поисков за запуск (настройка)")
     info_reserve = js_used
-
-    def run(name: str, key_name: str, fn: Any) -> bool:
-        if not has(name, key_name):
-            return False
-        st: dict[str, Any] = {}
-        for s in searches:
-            jobs.extend(call(name, key_name, lambda k, q: fn(k, q), s, st) or [])
-        finish(name, st)
-        return st.get("worked", 0) > 0
-
-    run("Careerjet", "CAREERJET_KEY", lambda k, q: careerjet(k, q["keywords"], q["location"]))
-    run("Jooble", "JOOBLE_KEY", lambda k, q: jooble(k, q["keywords"], q["location"]))
+    jobs.extend(serp_jobs + js_jobs)
+    for (name, _, _, stat), found in zip(free, free_jobs):
+        finish(name, stat, len(all_searches))
+        jobs.extend(found)
 
     seen: dict[str, dict[str, str]] = {}
     for j in jobs:
@@ -261,8 +293,8 @@ def main() -> None:
     for j in seen.values():
         j.pop("_api", None)
         j.pop("_s", None)
-    print(json.dumps({"since": args.since, "queries": len(searches), "reserve_queries": info_reserve, "sources_checked": checked, "sources_failed": failed,
-                      "sources_skipped": skipped, "api_stats": api_stats, "keys_set": {n: k in keys for n, k in KEY_NAMES.items()}, "count": len(seen), "jobs": list(seen.values())}, ensure_ascii=False, indent=2))
+    print(json.dumps({"since": args.since, "queries": len(searches), "free_queries": len(all_searches), "reserve_queries": info_reserve, "sources_checked": checked, "sources_failed": failed,
+                      "sources_skipped": skipped, "sources_cut": cut, "api_stats": api_stats, "keys_set": {n: k in keys for n, k in KEY_NAMES.items()}, "count": len(seen), "jobs": list(seen.values())}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

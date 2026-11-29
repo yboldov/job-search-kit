@@ -23,6 +23,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+import deadline
 from ats_common import NO_GUESS, find_links, http_get, verify_board
 
 COMPANIES = Path(__file__).resolve().parent.parent / "data" / "companies.json"
@@ -56,6 +57,8 @@ def detect(company: dict[str, Any]) -> tuple[str, str, str, bool]:
     errors: list[str] = []
     # Step 1: links on the careers page(s)
     for key in ("careers_url", "careers_url_2"):
+        if deadline.expired():
+            return "none", "", "не успели: лимит времени", True
         url = company.get(key)
         if not url:
             continue
@@ -80,6 +83,8 @@ def detect(company: dict[str, Any]) -> tuple[str, str, str, bool]:
     for slug in slug_variants(name):
         for ats in GUESS_ORDER:
             assert ats not in NO_GUESS
+            if deadline.expired():
+                return "none", "", "не успели: лимит времени", True
             try:
                 ok, note = verify_board(ats, slug, name, trusted=False)
             except urllib.error.HTTPError as exc:
@@ -100,16 +105,37 @@ def detect(company: dict[str, Any]) -> tuple[str, str, str, bool]:
     return "none", "", note, transient
 
 
+def save_results(checked: list[dict[str, Any]], path: Path) -> None:
+    """Write only the ATS fields onto a fresh read of the file: the site may edit it while the boards are checked."""
+    by_id = {c.get("doc_id"): c for c in checked}
+    companies = json.loads(path.read_text(encoding="utf-8"))
+    for row in companies:
+        new = by_id.get(row.get("doc_id"))
+        if not new:
+            continue
+        for key in ("ats_checked", "ats", "ats_slug", "ats_note"):
+            if key in new:
+                row[key] = new[key]
+            else:
+                row.pop(key, None)
+    tmp = path.with_name(path.name + ".tmp")  # the site reads this file at any moment: replace it in one step
+    tmp.write_text(json.dumps(companies, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.replace(path)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--company")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--budget", type=float, default=0, help="stop after this many seconds and print what is found")
     args = ap.parse_args()
+    deadline.start(args.budget)
 
     companies = json.loads(COMPANIES.read_text(encoding="utf-8"))
     today = date.today().isoformat()
     result: dict[str, list[Any]] = {"found": [], "not_found": [], "errors": []}
+    checked: list[dict[str, Any]] = []
     for c in companies:
         if (c.get("ats_manual") or c.get("skip_ats")) and not args.company:
             continue  # set by hand (wrong board found earlier); never redone automatically
@@ -118,11 +144,16 @@ def main() -> None:
                 continue
         elif not args.all and c.get("ats_checked"):
             continue
+        if deadline.expired(10):
+            result["errors"].append(f"{c['name']}: не успели, проверим в следующий раз")
+            continue
         try:
             ats, slug, note, transient = detect(c)
         except Exception as exc:  # noqa: BLE001
             result["errors"].append(f"{c['name']}: {exc}")
             continue
+        if ats == "none" and deadline.expired(10):
+            transient = True  # cut by the time budget: not a final answer
         if transient and ats == "none":
             result["errors"].append(f"{c['name']}: request failed, will retry next run ({note})")
             continue
@@ -135,8 +166,9 @@ def main() -> None:
             c["ats_slug"] = slug
             result["found"].append(f"{c['name']}: {ats}/{slug}")
         c["ats_note"] = note
-    if not args.dry_run:
-        COMPANIES.write_text(json.dumps(companies, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        checked.append(c)
+    if checked and not args.dry_run:
+        save_results(checked, COMPANIES)
     json.dump(result, sys.stdout, ensure_ascii=False, indent=2)
     print()
 
