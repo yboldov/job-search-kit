@@ -4,9 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
-import hmac
 import json
 import os
 import re
@@ -15,12 +12,8 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
-import urllib.error
-import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from http import HTTPStatus
-from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -45,27 +38,13 @@ import search_config  # noqa: E402
 import tracker  # noqa: E402
 
 INDEX_PATH = WEB_DIR / "index.html"
-LOGIN_PATH = WEB_DIR / "login.html"
-SESSION_SECRET_PATH = DATA_DIR / ".session_secret"
 # Cover letters: the site only drops requests here; a host worker (scripts/cover_letter_worker.py) calls the model.
 LETTER_QUEUE = Path(os.environ.get("JOB_SEARCH_LETTER_QUEUE", "/var/lib/jobtracker/letters"))
 LETTER_MAX_PENDING = 5
 
 ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
-SESSION_COOKIE_NAME = "job_tracker_session"
-SESSION_TTL_SECONDS = 7 * 24 * 3600  # 7 days
-OTP_TTL_SECONDS = 300  # 5 minutes
-OTP_COOLDOWN_SECONDS = 30
-OTP_MAX_ATTEMPTS = 5
-OTP_IP_WINDOW_SECONDS = 600  # 10 minutes
-OTP_IP_MAX_REQUESTS = 3
-OTP_GLOBAL_WINDOW_SECONDS = 3600  # 1 hour
-OTP_GLOBAL_MAX_REQUESTS = 10
-VERIFY_IP_WINDOW_SECONDS = 600
-VERIFY_IP_MAX_FAILURES = 10
 SOCKET_TIMEOUT_SECONDS = 15.0
-DEFAULT_TELEGRAM_CHAT_ID = ""  # set JOB_SEARCH_TELEGRAM_CHAT_ID
 
 STATUS_RE = re.compile(r"^/api/jobs/([^/]+)/status$")
 NOTE_RE = re.compile(r"^/api/jobs/([^/]+)/note$")
@@ -84,20 +63,7 @@ REJECT_REASON_CODES = (
 
 DATA_LOCK = threading.Lock()
 GIT_LOCK = threading.Lock()
-AUTH_LOCK = threading.Lock()
 AUTO_COMMIT_ENABLED = False
-AUTH_ENABLED = True
-SESSION_SECRET = b""
-OTP_STATE: dict[str, Any] = {
-    "code_hash": "",
-    "expires_at": 0.0,
-    "last_sent_at": 0.0,
-    "attempts": 0,
-}
-OTP_IP_TIMESTAMPS: dict[str, list[float]] = {}
-OTP_GLOBAL_TIMESTAMPS: list[float] = []
-VERIFY_FAIL_TIMESTAMPS: dict[str, list[float]] = {}
-REVOKED_JTIS: dict[str, int] = {}
 
 
 def utc_now_iso() -> str:
@@ -298,124 +264,6 @@ def maybe_auto_commit(message: str, path: Path = JOBS_PATH) -> None:
             print(f"[warn] auto-commit failed: {exc}", file=sys.stderr)
 
 
-def load_or_create_session_secret() -> bytes:
-    """Load persistent HMAC secret from disk or generate a new 32-byte key."""
-    env_secret = os.environ.get("JOB_SEARCH_SESSION_SECRET", "").strip()
-    if env_secret:
-        return env_secret.encode("utf-8")
-    if SESSION_SECRET_PATH.exists():
-        raw = SESSION_SECRET_PATH.read_text(encoding="utf-8").strip()
-        if raw:
-            return bytes.fromhex(raw)
-    SESSION_SECRET_PATH.parent.mkdir(parents=True, exist_ok=True)
-    key = secrets.token_bytes(32)
-    SESSION_SECRET_PATH.write_text(key.hex() + "\n", encoding="utf-8")
-    os.chmod(SESSION_SECRET_PATH, 0o600)
-    return key
-
-
-def get_telegram_credentials() -> tuple[str, str]:
-    """Return (bot_token, chat_id) from the environment."""
-    chat_id = os.environ.get("JOB_SEARCH_TELEGRAM_CHAT_ID", "").strip() or DEFAULT_TELEGRAM_CHAT_ID
-    bot_token = os.environ.get("JOB_SEARCH_TELEGRAM_BOT_TOKEN", "").strip()
-    if not bot_token:
-        raise RuntimeError("Telegram bot token not configured")
-    if not chat_id:
-        raise RuntimeError("JOB_SEARCH_TELEGRAM_CHAT_ID is not set")
-    return bot_token, chat_id
-
-
-def send_telegram_message(text: str) -> None:
-    """Send a message via Telegram Bot API."""
-    bot_token, chat_id = get_telegram_credentials()
-    url = f"https://api.telegram.org/bot{bot_token}/sendMessage"
-    payload = json.dumps({"chat_id": chat_id, "text": text}).encode("utf-8")
-    req = urllib.request.Request(
-        url,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
-    with urllib.request.urlopen(req, timeout=10) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        if not data.get("ok"):
-            raise RuntimeError(f"Telegram API error: {data}")
-
-
-def _b64u_encode(data: bytes) -> str:
-    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-
-def _b64u_decode(text: str) -> bytes:
-    padding = "=" * (-len(text) % 4)
-    return base64.urlsafe_b64decode(text + padding)
-
-
-def create_session_token(subject: str) -> str:
-    payload = json.dumps(
-        {
-            "sub": subject,
-            "exp": int(time.time()) + SESSION_TTL_SECONDS,
-            "jti": secrets.token_hex(16),
-        },
-        separators=(",", ":"),
-    ).encode("utf-8")
-    body = _b64u_encode(payload)
-    sig = hmac.new(SESSION_SECRET, body.encode("ascii"), hashlib.sha256).digest()
-    return f"{body}.{_b64u_encode(sig)}"
-
-
-def parse_session_payload(token: str) -> dict[str, Any] | None:
-    if not token or "." not in token:
-        return None
-    try:
-        body, sig_b64 = token.split(".", 1)
-        expected_sig = hmac.new(SESSION_SECRET, body.encode("ascii"), hashlib.sha256).digest()
-        actual_sig = _b64u_decode(sig_b64)
-        if not hmac.compare_digest(expected_sig, actual_sig):
-            return None
-        payload = json.loads(_b64u_decode(body).decode("utf-8"))
-        if not isinstance(payload, dict):
-            return None
-        return payload
-    except Exception:
-        return None
-
-
-def verify_session_token(token: str) -> bool:
-    payload = parse_session_payload(token)
-    if payload is None:
-        return False
-    now_int = int(time.time())
-    if int(payload.get("exp", 0)) <= now_int:
-        return False
-    jti = payload.get("jti")
-    if isinstance(jti, str) and jti:
-        with AUTH_LOCK:
-            if jti in REVOKED_JTIS:
-                return False
-    return True
-
-
-def revoke_session_token(token: str) -> None:
-    payload = parse_session_payload(token)
-    if payload is None:
-        return
-    jti = payload.get("jti")
-    exp = int(payload.get("exp", 0))
-    now_int = int(time.time())
-    if isinstance(jti, str) and jti and exp > now_int:
-        with AUTH_LOCK:
-            expired = [k for k, v in REVOKED_JTIS.items() if v <= now_int]
-            for k in expired:
-                del REVOKED_JTIS[k]
-            REVOKED_JTIS[jti] = exp
-
-
-def hash_otp_code(code: str) -> str:
-    return hmac.new(SESSION_SECRET, code.encode("utf-8"), hashlib.sha256).hexdigest()
-
-
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
     allow_reuse_address = True
     daemon_threads = True
@@ -497,17 +345,6 @@ class TrackerHandler(BaseHTTPRequestHandler):
             extra_headers=extra_headers,
         )
 
-    def _send_redirect(self, location: str) -> None:
-        try:
-            self.send_response(HTTPStatus.FOUND)
-            self.send_header("Location", location)
-            self.send_header("Content-Length", "0")
-            self.send_header("Cache-Control", "no-store")
-            self._send_security_headers(is_html=False)
-            self.end_headers()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
-
     def _is_https_request(self) -> bool:
         proto = self.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
         return proto == "https"
@@ -536,38 +373,6 @@ class TrackerHandler(BaseHTTPRequestHandler):
             if self._is_https_request() and parsed.scheme.lower() != "https":
                 return False
         return True
-
-    def _get_session_cookie_value(self) -> str:
-        cookie_hdr = self.headers.get("Cookie", "")
-        if not cookie_hdr:
-            return ""
-        cookie = SimpleCookie()
-        try:
-            cookie.load(cookie_hdr)
-        except Exception:
-            return ""
-        morsel = cookie.get(SESSION_COOKIE_NAME)
-        return morsel.value if morsel is not None else ""
-
-    def _is_authenticated(self) -> bool:
-        if not AUTH_ENABLED:
-            return True
-        val = self._get_session_cookie_value()
-        if not val:
-            return False
-        return verify_session_token(val)
-
-    def _build_session_cookie(self, value: str, max_age: int) -> str:
-        parts = [
-            f"{SESSION_COOKIE_NAME}={value}",
-            "Path=/",
-            "HttpOnly",
-            "SameSite=Strict",
-            f"Max-Age={max_age}",
-        ]
-        if self._is_https_request():
-            parts.append("Secure")
-        return "; ".join(parts)
 
     def _send_error_json(self, status: int, message: str) -> None:
         self._send_json(status, {"error": message})
@@ -613,25 +418,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
             self._send_json(HTTPStatus.OK, {"status": "ok"})
             return
 
-        if path == "/login":
-            if self._is_authenticated():
-                self._send_redirect("/")
-                return
-            if not LOGIN_PATH.exists():
-                self._send_error_json(HTTPStatus.NOT_FOUND, "web/login.html not found")
-                return
-            self._send_bytes(
-                HTTPStatus.OK,
-                LOGIN_PATH.read_bytes(),
-                "text/html; charset=utf-8",
-                cache_control="no-store",
-            )
-            return
-
         if path in ("/", "/index.html"):
-            if not self._is_authenticated():
-                self._send_redirect("/login")
-                return
             if not INDEX_PATH.exists():
                 self._send_error_json(HTTPStatus.NOT_FOUND, "web/index.html not found")
                 return
@@ -645,9 +432,6 @@ class TrackerHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/data":
-            if not self._is_authenticated():
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
-                return
             try:
                 with DATA_LOCK:
                     jobs = read_json_list(JOBS_PATH)
@@ -664,27 +448,18 @@ class TrackerHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/search":
-            if not self._is_authenticated():
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
-                return
             with DATA_LOCK:
                 payload = search_payload()
             self._send_json(HTTPStatus.OK, payload)
             return
 
         if path == "/api/search/telegram-check":
-            if not self._is_authenticated():
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
-                return
             raw = (parse_qs(urlsplit(self.path).query).get("name") or [""])[0][:200]
             self._send_json(HTTPStatus.OK, fetch_telegram.check_channel(raw))  # network call, no DATA_LOCK held
             return
 
         poll = LETTER_POLL_RE.match(path)
         if poll:
-            if not self._is_authenticated():
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
-                return
             self._handle_letter_poll(poll.group(1))
             return
 
@@ -696,22 +471,6 @@ class TrackerHandler(BaseHTTPRequestHandler):
             return
 
         path = urlsplit(self.path).path
-
-        if path == "/api/auth/request-code":
-            self._handle_request_code()
-            return
-
-        if path == "/api/auth/verify-code":
-            self._handle_verify_code()
-            return
-
-        if path == "/api/auth/logout":
-            self._handle_logout()
-            return
-
-        if not self._is_authenticated():
-            self._send_error_json(HTTPStatus.UNAUTHORIZED, "Authentication required")
-            return
 
         status_match = STATUS_RE.match(path)
         if status_match:
@@ -790,112 +549,6 @@ class TrackerHandler(BaseHTTPRequestHandler):
             self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save: {exc}")
             return
         self._send_json(HTTPStatus.OK, payload)
-
-    def _handle_request_code(self) -> None:
-        if not AUTH_ENABLED:
-            self._send_json(HTTPStatus.OK, {"ok": True, "auth": "disabled"})
-            return
-        now = time.time()
-        ip = self._client_ip()
-        with AUTH_LOCK:
-            OTP_GLOBAL_TIMESTAMPS[:] = [t for t in OTP_GLOBAL_TIMESTAMPS if now - t < OTP_GLOBAL_WINDOW_SECONDS]
-            if len(OTP_GLOBAL_TIMESTAMPS) >= OTP_GLOBAL_MAX_REQUESTS:
-                self._send_error_json(
-                    HTTPStatus.TOO_MANY_REQUESTS,
-                    "Превышен часовой лимит запросов кода. Попробуйте позже.",
-                )
-                return
-            ip_hist = [t for t in OTP_IP_TIMESTAMPS.get(ip, []) if now - t < OTP_IP_WINDOW_SECONDS]
-            if len(ip_hist) >= OTP_IP_MAX_REQUESTS:
-                OTP_IP_TIMESTAMPS[ip] = ip_hist
-                self._send_error_json(
-                    HTTPStatus.TOO_MANY_REQUESTS,
-                    "Слишком много запросов кода с вашего IP. Подождите 10 минут.",
-                )
-                return
-            elapsed = now - float(OTP_STATE["last_sent_at"])
-            if elapsed < OTP_COOLDOWN_SECONDS:
-                wait_sec = int(OTP_COOLDOWN_SECONDS - elapsed) + 1
-                self._send_error_json(
-                    HTTPStatus.TOO_MANY_REQUESTS,
-                    f"Подождите {wait_sec} сек. перед повторной отправкой кода",
-                )
-                return
-            code = f"{secrets.randbelow(1_000_000):06d}"
-            OTP_STATE["code_hash"] = hash_otp_code(code)
-            OTP_STATE["expires_at"] = now + OTP_TTL_SECONDS
-            OTP_STATE["last_sent_at"] = now
-            OTP_STATE["attempts"] = 0
-            ip_hist.append(now)
-            OTP_IP_TIMESTAMPS[ip] = ip_hist
-            OTP_GLOBAL_TIMESTAMPS.append(now)
-
-        try:
-            send_telegram_message(f"{code} — вход на трекер вакансий")
-        except Exception as exc:
-            print(f"[error] Telegram OTP send failed ({type(exc).__name__})", file=sys.stderr)
-            with AUTH_LOCK:
-                OTP_STATE["code_hash"] = ""
-                OTP_STATE["expires_at"] = 0.0
-                OTP_STATE["last_sent_at"] = 0.0
-            self._send_error_json(HTTPStatus.BAD_GATEWAY, "Не удалось отправить код в Telegram. Попробуйте позже.")
-            return
-
-        self._send_json(HTTPStatus.OK, {"ok": True})
-
-    def _handle_verify_code(self) -> None:
-        if not AUTH_ENABLED:
-            self._send_json(HTTPStatus.OK, {"ok": True})
-            return
-        try:
-            body = self._read_json_body()
-        except ValueError as exc:
-            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
-            return
-
-        code = str(body.get("code") or "").strip()
-        if not re.fullmatch(r"\d{6}", code):
-            self._send_error_json(HTTPStatus.BAD_REQUEST, "Введите 6-значный код")
-            return
-
-        now = time.time()
-        ip = self._client_ip()
-        with AUTH_LOCK:
-            fail_hist = [t for t in VERIFY_FAIL_TIMESTAMPS.get(ip, []) if now - t < VERIFY_IP_WINDOW_SECONDS]
-            if len(fail_hist) >= VERIFY_IP_MAX_FAILURES:
-                VERIFY_FAIL_TIMESTAMPS[ip] = fail_hist
-                self._send_error_json(HTTPStatus.TOO_MANY_REQUESTS, "Слишком много неверных попыток. Попробуйте позже.")
-                return
-            expected_hash = str(OTP_STATE["code_hash"] or "")
-            expires_at = float(OTP_STATE["expires_at"] or 0.0)
-            if not expected_hash or now > expires_at:
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Код истёк или не запрашивался. Запросите новый код.")
-                return
-            if int(OTP_STATE["attempts"]) >= OTP_MAX_ATTEMPTS:
-                OTP_STATE["code_hash"] = ""
-                self._send_error_json(HTTPStatus.TOO_MANY_REQUESTS, "Слишком много неверных попыток. Запросите новый код.")
-                return
-            if not hmac.compare_digest(expected_hash, hash_otp_code(code)):
-                OTP_STATE["attempts"] = int(OTP_STATE["attempts"]) + 1
-                fail_hist.append(now)
-                VERIFY_FAIL_TIMESTAMPS[ip] = fail_hist
-                self._send_error_json(HTTPStatus.UNAUTHORIZED, "Неверный код")
-                return
-            OTP_STATE["code_hash"] = ""
-            OTP_STATE["expires_at"] = 0.0
-            OTP_STATE["attempts"] = 0
-
-        _, chat_id = get_telegram_credentials()
-        token = create_session_token(chat_id)
-        cookie_hdr = self._build_session_cookie(token, SESSION_TTL_SECONDS)
-        self._send_json(HTTPStatus.OK, {"ok": True}, extra_headers=[("Set-Cookie", cookie_hdr)])
-
-    def _handle_logout(self) -> None:
-        token = self._get_session_cookie_value()
-        if token:
-            revoke_session_token(token)
-        cookie_hdr = self._build_session_cookie("", 0)
-        self._send_json(HTTPStatus.OK, {"ok": True}, extra_headers=[("Set-Cookie", cookie_hdr)])
 
     def _handle_update_status(self, doc_id: str) -> None:
         try:
@@ -1246,7 +899,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Job-Search active web tracker server")
-    parser.add_argument("--host", default="0.0.0.0", help="Host/IP to bind (default: 0.0.0.0)")
+    parser.add_argument("--host", default="127.0.0.1", help="Host/IP to bind (default: 127.0.0.1; the site has no login, see docs/server-setup.md)")
     parser.add_argument("--port", type=int, default=8787, help="Port to listen on (default: 8787)")
     parser.add_argument(
         "--auto-commit",
@@ -1257,24 +910,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--no-auth",
         action="store_true",
-        default=os.environ.get("JOB_SEARCH_NO_AUTH", "").strip().lower() in ("1", "true", "yes"),
-        help="Disable Telegram OTP authentication",
+        help="ignored, kept for old launch commands",
     )
     return parser.parse_args(argv)
 
 
 def main(argv: list[str] | None = None) -> None:
-    global AUTO_COMMIT_ENABLED, AUTH_ENABLED, SESSION_SECRET
+    global AUTO_COMMIT_ENABLED
     args = parse_args(argv)
     AUTO_COMMIT_ENABLED = bool(args.auto_commit)
-    AUTH_ENABLED = not bool(args.no_auth)
-    SESSION_SECRET = load_or_create_session_secret()
 
     server = ReusableThreadingHTTPServer((args.host, args.port), TrackerHandler)
     actual_port = server.server_address[1]
     print(
         f"Job-Search web tracker listening on http://{args.host}:{actual_port} "
-        f"(auto_commit={'on' if AUTO_COMMIT_ENABLED else 'off'}, auth={'on' if AUTH_ENABLED else 'off'})",
+        f"(auto_commit={'on' if AUTO_COMMIT_ENABLED else 'off'})",
         flush=True,
     )
     try:

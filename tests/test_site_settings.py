@@ -396,14 +396,10 @@ class CompaniesSaveTests(unittest.TestCase):
         block = text[start:text.index("}", start)]
         return block, block.replace('"must_check": true', '"must_check": false')
 
-    def test_endpoint_is_routed_and_needs_a_login(self):
+    def test_endpoint_is_routed(self):
         self.assertTrue(server.SEARCH_RE.match("/api/search/companies"))
         handler = mock.Mock(path="/api/search/companies")
         handler._verify_same_origin.return_value = True
-        handler._is_authenticated.return_value = False
-        server.TrackerHandler.do_POST(handler)
-        handler._handle_search_write.assert_not_called()
-        handler._is_authenticated.return_value = True
         server.TrackerHandler.do_POST(handler)
         handler._handle_search_write.assert_called_once_with("companies")
 
