@@ -832,7 +832,6 @@
           <button type="button" class="btn-ghost" id="btnSearch" onclick="switchTab('search')">Поиск</button>
           <button type="button" class="btn-ghost" id="btnRuns" onclick="switchTab('runs')">История запусков</button>
           <button type="button" class="btn-ghost" onclick="loadData(true)">Обновить</button>
-          <button type="button" class="btn-ghost" onclick="logout()">Выйти</button>
         </div>
       </div>
 
@@ -1124,7 +1123,6 @@
           method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ lang: st.lang, tone: st.tone, length: st.length, emphasis: st.emphasis, description: st.description }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         const started = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(started.error || `HTTP ${res.status}`);
         const deadline = Date.now() + LETTER_TIMEOUT_MS;
@@ -1133,7 +1131,6 @@
           await new Promise((r) => setTimeout(r, LETTER_POLL_MS));
           let pr;
           try { pr = await fetch(`/api/letter/${started.request_id}`); } catch (e) { if (++failures > 8) throw e; continue; }
-          if (pr.status === 401) { window.location.href = "/login"; return; }
           const poll = await pr.json().catch(() => ({}));
           if (poll.status === "done") {
             const job = state.jobs.find((j) => j.doc_id === docId);
@@ -1189,7 +1186,6 @@
         const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/letter/save`, {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: st.draft }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const saved = await res.json();
         if (!st.busy && job.cover_letter?.generated === saved.generated) job.cover_letter = saved;
@@ -1216,19 +1212,10 @@
       }, 5000);
     }
 
-    async function logout() {
-      try {
-        await fetch("/api/auth/logout", { method: "POST" });
-      } finally {
-        window.location.href = "/login";
-      }
-    }
-
     async function loadData(manual = false) {
       setSyncState("busy", manual ? "Обновляю..." : "Загрузка...");
       try {
         const res = await fetch("/api/data", { cache: "no-store" });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
         state.jobs = Array.isArray(data.jobs) ? data.jobs : [];
@@ -1255,7 +1242,6 @@
     async function loadSearch() {
       try {
         const res = await fetch("/api/search", { cache: "no-store" });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         applySearchPayload(await res.json());
         render();
@@ -1288,7 +1274,6 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      if (res.status === 401) { window.location.href = "/login"; return null; }
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
       return data;
@@ -1675,7 +1660,6 @@
       let msg = "";
       try {
         const res = await fetch(`/api/search/telegram-check?name=${encodeURIComponent(raw)}`, { cache: "no-store" });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         const r = await res.json().catch(() => ({}));
         if (!res.ok || !r.ok) msg = r.error || "Не удалось проверить канал";
         else if (state.searchDraft.telegram_channels.some((c) => c.name.toLowerCase() === r.name.toLowerCase())) msg = "Канал уже в списке";
@@ -2091,7 +2075,6 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ date }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         syncFollow(job, await res.json());
         state.openFollow.delete(docId);
@@ -2163,7 +2146,6 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ date }),
       });
-      if (res.status === 401) { window.location.href = "/login"; return null; }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return res.json();
     }
@@ -2305,7 +2287,6 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ reasons: [...draft.reasons], text: draft.text }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const updated = await res.json();
         for (const k of ["reject_reasons", "reject_text", "reject_changed"]) {
@@ -2482,7 +2463,6 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ status: nextStatus }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const updated = await res.json();
         Object.assign(job, updated);
@@ -2541,7 +2521,6 @@
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ user_note: input.value, mode: "set" }),
         });
-        if (res.status === 401) { window.location.href = "/login"; return; }
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const updated = await res.json();
         job.user_note = updated.user_note;
