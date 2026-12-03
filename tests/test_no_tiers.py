@@ -15,7 +15,7 @@ class NoTiers(unittest.TestCase):
             {"keywords": "PM", "location": "Spain", "tier": 2},
             {"keywords": "PO", "location": "Germany"},
         ]})
-        self.assertEqual([s["location"] for s in cfg["searches"]], ["Spain", "Germany"])  # order kept
+        self.assertEqual([p["location"] for p in cfg["places"]], ["Spain", "Germany"])  # order kept
         self.assertTrue(all("tier" not in s for s in cfg["searches"]))
 
     def test_rules_do_not_need_the_word_tier(self):

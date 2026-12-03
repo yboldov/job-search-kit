@@ -43,6 +43,7 @@ from typing import Any
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 import search_config  # noqa: E402
+import serpapi_plan  # noqa: E402
 import tracker  # noqa: E402
 
 REPO_ROOT = tracker.REPO_ROOT
@@ -57,7 +58,7 @@ MIN_SECONDS = 5  # with less than this left a collector is not started
 FINISH_BUDGETS = {"detect_ats": 150, "check_closed": 240}  # `finish` has to fit into the same 600 seconds
 FINISH_GRACE = 45  # detect_ats may need this long to finish the company it is on
 LOCK = threading.Lock()  # held by a collector except while its script runs: health and summary are shared
-DATA_FILES = ["data/jobs.json", "data/runs.json", "data/companies.json", "data/source-health.json",
+DATA_FILES = ["data/jobs.json", "data/runs.json", "data/companies.json", "data/source-health.json", "data/serpapi-state.json",
               "TRACKER.md", "docs/index.html"]
 
 
@@ -207,6 +208,8 @@ def c_gmail(ctx: Ctx) -> list[dict[str, str]]:
             ctx.handled = True  # the pages already read still count
             break
         pages = int(d.get("pages", 1))
+        if d.get("label_error"):  # labelling is a courtesy: never fails the source, but is shown in the summary
+            ctx.info["gmail_label_error"] = str(d["label_error"])[:200]
         out += [norm(j, "LinkedIn (алерты)") for j in d.get("jobs", [])]
         page += 1
     ctx.info["gmail_alerts"] = len(out)
@@ -296,6 +299,9 @@ def c_api(ctx: Ctx) -> list[dict[str, str]]:
         ctx.health.note(line)
     ctx.info["api_skipped"] = d.get("sources_skipped", [])
     ctx.api_stats = d.get("api_stats", {})
+    if d.get("serpapi"):
+        ctx.api_stats.setdefault("SerpApi", {})["_plan"] = d["serpapi"]
+        ctx.info["serpapi"] = {k: d["serpapi"].get(k) for k in ("budget", "scouted", "boards_found", "new_boards")}
     for api, has_key in (d.get("keys_set") or {}).items():  # key status only, never the value
         e = ctx.health.sources.setdefault(api, {})
         e.update(label=api, group="api", key_set=bool(has_key))
@@ -316,7 +322,20 @@ def c_telegram(ctx: Ctx) -> list[dict[str, str]]:
 
 API_MONTHLY_LIMIT: dict[str, int] = {"SerpApi": 250, "JSearch": 200}  # free plans; Jooble and Careerjet have no monthly limit we know of
 API_LABEL_REV = {"SerpApi": "Google Jobs (SerpApi)"}
-API_LABEL = {"Google Jobs (SerpApi)": "SerpApi", "JSearch": "JSearch", "Jooble": "Jooble", "Careerjet": "Careerjet"}
+API_LABEL = {"Google Jobs (SerpApi)": "SerpApi", serpapi_plan.BOARD_SOURCE: "SerpApi", "JSearch": "JSearch", "Jooble": "Jooble",
+             "Careerjet": "Careerjet"}
+API_STRATEGY = {"Google Jobs (SerpApi)": "jobs", serpapi_plan.BOARD_SOURCE: "boards"}  # SerpApi strategies that find jobs
+
+
+def record_serp_plan(entry: dict[str, Any], plan: dict[str, Any]) -> None:
+    """The SerpApi quota left, for the site (today's spend and the rotation live in data/serpapi-state.json)."""
+    acc = plan.get("account")
+    if isinstance(acc, dict) and acc.get("left") is not None:
+        entry["account"] = {k: acc.get(k) for k in ("left", "per_month", "used", "renews")}
+        if isinstance(acc.get("per_month"), int):
+            entry["monthly_limit"] = acc["per_month"]
+
+
 QUOTA_WARN = 0.8
 
 
@@ -330,8 +349,13 @@ def record_api_stats(health: Health, api_stats: dict[str, Any], fresh: list[dict
         if api:
             new_by_api.setdefault(api, {})
             new_by_api[api]["_all"] = new_by_api[api].get("_all", 0) + 1
+            strategy = API_STRATEGY.get(j.get("source", ""))
+            if strategy:
+                new_by_api[api][strategy] = new_by_api[api].get(strategy, 0) + 1
     for api, st in api_stats.items():
         entry = health.sources.setdefault(api, {})
+        if api == "SerpApi":
+            record_serp_plan(entry, st.get("_plan") or {})
         cur = entry.get("stats") or {}
         if cur.get("month") != month:
             entry["stats_prev"] = cur if cur.get("month") else entry.get("stats_prev", {})
@@ -339,6 +363,14 @@ def record_api_stats(health: Health, api_stats: dict[str, Any], fresh: list[dict
         for k in ("requests", "results", "relevant", "errors"):
             cur[k] = cur.get(k, 0) + st.get(k, 0)
         cur["new"] = cur.get("new", 0) + new_by_api.get(api, {}).get("_all", 0)
+        strat = cur.setdefault("by_strategy", {})
+        for sid, v in st.get("by_strategy", {}).items():
+            row = strat.setdefault(sid, {})
+            for k in ("requests", "results", "relevant", "errors"):
+                row[k] = row.get(k, 0) + v.get(k, 0)
+            row["new"] = row.get("new", 0) + new_by_api.get(api, {}).get(sid, 0)
+            if v.get("boards_found") or "boards_found" in row:
+                row["boards_found"] = row.get("boards_found", 0) + v.get("boards_found", 0)
         by = cur.setdefault("by_search", {})
         for sid, v in st.get("by_search", {}).items():
             row = by.setdefault(sid, {})

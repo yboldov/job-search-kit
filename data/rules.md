@@ -24,13 +24,9 @@ Exclude:
 - closed/expired postings — check the apply page is still open before adding.
 Company size is not a filter: take it into account in the assessment.
 
-## Geography (main locations, most wanted first; search depth is the same)
-- **Germany** — office, hybrid, remote.
-- **Netherlands, Spain, Portugal** — office, hybrid, remote.
-- **Other EU countries** (any format, with relocation) and remote jobs workable from the EU. Skip remote jobs restricted to one country outside these main locations.
-- **United Kingdom and Switzerland** — office, hybrid, relocation. Skip jobs that state they offer no visa or work-permit sponsorship when the candidate needs it.
-- **Any other country** (outside the main locations above, e.g. Norway, Asia, the Americas): geography alone is not a reason to reject. If the role passes every other rule here (roles, exclusions, language, remote eligibility), add it and start the `note` with «Вне основных географий: <страна>.» (after `★ обязательная компания`, if present). Do not run extra searches for these countries. A narrower company `check_scope` still wins for that company (EU only, named cities, a named country list). A `check_scope` that only says «Основные локации» does not exclude other countries.
-- In `score`, the geography part follows this order: Germany highest, then the Netherlands/Spain/Portugal, other EU countries and remote, the United Kingdom and Switzerland, other countries lowest. There is no separate priority field: the score orders the tracker.
+## Geography (anywhere; priority places get a small bonus)
+- The role decides, not the country. A job anywhere in the world passes if it passes every other rule here (roles, exclusions, language, remote eligibility). Skip remote jobs restricted to one other country, and jobs that state they offer no visa or work-permit sponsorship when the candidate needs it.
+- **Priority places** are the enabled `places` in `data/search.json` (the «Приоритетные места» list on the site, in order; in the example Germany first, then the Netherlands, Spain and Portugal). A job in or workable from a priority place gets a small bonus in `score` (see Assessment). No other effect: no penalty for other countries, no note about «outside main geographies».
 - **Excluded locations: the United States — never add** (office, hybrid, relocation or US-only remote). This applies to mandatory companies too, whatever their `check_scope` says. Keep the list in step with `EXCLUDED_LOCATIONS` in `scripts/fetch_linkedin_guest.py`.
 
 Exception: mandatory companies follow their `check_scope` (PROMPT.md source 0), which can narrow or widen geography. Ignore salary.
@@ -41,7 +37,7 @@ Exception: mandatory companies follow their `check_scope` (PROMPT.md source 0), 
 
 ## Assessment (for every new job)
 While you read the description, fill `assessment` (all text in Russian) against «Who the candidate is»:
-- `score` 0–100 by five parts, 20 each: role and seniority fit; industry (software, fintech, consumer apps best); geography and format; language and eligibility requirements; company size and team.
+- `score` 0–100 by four parts, 25 each: role and seniority fit; industry (software, fintech, consumer apps best); work format, language and eligibility requirements; company size and team. The country itself is not scored. Then add a bonus for a priority place (Geography): +5 for the first place in the list, +3 for the others (maximum 100). Mention the bonus in `summary` only if it changes the verdict.
 - `verdict`: `apply` at score ≥ 70, `caution` at 45–69, `skip` below 45.
 - `summary`: one line, why this score. `strengths` 1–4 (what matches), `gaps` 0–4 (what is missing), `red_flags` 0–3 (things that can sink the application: required local language, no visa sponsorship, US working hours, project management in disguise, agency gig, description not opened).
 - If the description did not open, set the score from the title only, cap it at 60 and put «описание не открылось» in `red_flags`.

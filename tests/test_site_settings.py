@@ -13,9 +13,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 sys.path.insert(0, str(ROOT / "web"))
+sys.path.insert(0, str(ROOT / "tests"))
 import deadline  # noqa: E402
 import detect_ats  # noqa: E402
 import fetch_api_jobs as api  # noqa: E402
+from test_coverage import serp_offline  # noqa: E402
 import fetch_company_ats  # noqa: E402
 import fetch_linkedin_guest as guest  # noqa: E402
 import fetch_mandatory_ats as mandatory  # noqa: E402
@@ -82,7 +84,7 @@ class ApiLimitTests(unittest.TestCase):
             return fn
         with mock.patch.object(search_config, "load", return_value=cfg), \
                 mock.patch.object(api, "load_keys", return_value={k: "k" for k in keys}), \
-                mock.patch.object(api, "serpapi", fake("SerpApi")), mock.patch.object(api, "jsearch", fake("JSearch")), \
+                serp_offline(fake("SerpApi")), mock.patch.object(api, "jsearch", fake("JSearch")), \
                 mock.patch.object(api, "careerjet", fake("Careerjet")), mock.patch.object(api, "jooble", fake("Jooble")), \
                 mock.patch.object(sys, "argv", ["x", *argv]), contextlib.redirect_stdout(io.StringIO()):
             api.main()
@@ -441,7 +443,7 @@ class PageTests(unittest.TestCase):
         for key in search_config.LIMITS:
             self.assertIn(f'limitInput("{key}"', page)
         for text in ('["sources", "Источники"], ["companies", "Компании"]', "+ Добавить компанию",
-                     "Где искать в LinkedIn (через ;)", "Пометка для агента", "Бесплатно 250 в месяц", "/api/search/${action}"):
+                     "Где искать в LinkedIn (через ;)", "Пометка для агента", "Не больше, чем позволяет остаток квоты", "/api/search/${action}"):
             self.assertIn(text, page)
         self.assertNotIn("первые 9", page)
 

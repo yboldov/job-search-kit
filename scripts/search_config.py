@@ -70,6 +70,47 @@ DEFAULT_SEARCHES: list[dict[str, Any]] = [
         (MANAGERS, "Switzerland", "both"),
     ]
 ]
+# Titles and places are two separate lists; a search is every enabled title group in every enabled place, place by place
+# (page order = priority for the API quotas). "Worldwide" means: no place in the query.
+WORLDWIDE_LOCATION = "Worldwide"
+WORLDWIDE_NAMES = ("worldwide", "anywhere", "весь мир", "везде")
+MAX_PLACES = 30
+MAX_TITLE_GROUPS = 15
+
+
+def is_worldwide(location: str) -> bool:
+    return location.strip().lower() in WORLDWIDE_NAMES
+
+
+def split_searches(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Old storage (one row per title group and place) -> (title groups, places) in page order."""
+    groups: dict[str, dict[str, Any]] = {}
+    places: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        g = groups.setdefault(r["keywords"], {"keywords": r["keywords"], "enabled": False})
+        g["enabled"] = g["enabled"] or r["enabled"]
+        p = places.setdefault(r["location"], {"location": r["location"], "enabled": False, "where": r["where"], "_wheres": set()})
+        p["enabled"] = p["enabled"] or r["enabled"]
+        p["_wheres"].add(r["where"])
+    for p in places.values():
+        wheres = p.pop("_wheres")
+        p["where"] = next(iter(wheres)) if len(wheres) == 1 else "both"
+    return list(groups.values()), list(places.values())
+
+
+def combine_searches(groups: list[dict[str, Any]], places: list[dict[str, Any]], worldwide: bool = False) -> list[dict[str, Any]]:
+    """Worldwide on: one query per title group without a place comes first and may use every engine; the priority places then
+    run on LinkedIn only (free), so they do not spend the SerpApi / JSearch quota."""
+    rows: list[dict[str, Any]] = []
+    if worldwide:
+        rows += [{"keywords": g["keywords"], "location": WORLDWIDE_LOCATION, "enabled": g["enabled"], "where": "both"} for g in groups]
+    for p in places:
+        where = "linkedin" if worldwide and p["where"] == "both" else p["where"]
+        rows += [{"keywords": g["keywords"], "location": p["location"], "enabled": g["enabled"] and p["enabled"], "where": where}
+                 for g in groups]
+    return rows
+
+
 # Where a search runs: LinkedIn public search, Google Jobs and the search APIs (SerpApi, JSearch, Jooble, Careerjet), or both.
 WHERE_VALUES = ("both", "linkedin", "google")
 MAX_SEARCHES = 60
@@ -110,7 +151,7 @@ def _validate_lines(raw: Any, default: list[str], what: str) -> list[str]:
 
 # key -> (default, min, max, Russian label)
 LIMITS: dict[str, tuple[int, int, int, str]] = {
-    "serpapi_queries": (8, 0, 9, "Поисков SerpApi за запуск"),
+    "serpapi_queries": (8, 0, 9, "Поисков SerpApi в день"),
     "jsearch_reserve": (4, 0, 6, "Запасных поисков JSearch"),
     "linkedin_pages": (1, 1, 3, "Страниц LinkedIn на поиск"),
     "web_searches": (10, 0, 20, "Веб-поисков за запуск"),
@@ -250,7 +291,8 @@ def _validate_mandatory_query(raw: Any) -> str:
 
 
 def default_config() -> dict[str, Any]:
-    return {"searches": [dict(s) for s in DEFAULT_SEARCHES], "disabled": [], "wishes": "",
+    groups, places = split_searches(DEFAULT_SEARCHES)
+    return {"search_titles": groups, "places": places, "worldwide": True, "searches": combine_searches(groups, places, True), "disabled": [], "wishes": "",
             "visit_sites": list(DEFAULT_VISIT_SITES), "web_places": list(DEFAULT_WEB_PLACES),
             "titles": list(DEFAULT_TITLES), "title_stop": list(DEFAULT_TITLE_STOP),
             "telegram_channels": [dict(c) for c in DEFAULT_TELEGRAM_CHANNELS],
@@ -291,29 +333,54 @@ def _validate_channels(raw: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _validate_search_lists(raw: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Title groups and places. Old files only have `searches` (one row per group and place): those are split."""
+    if "places" not in raw and "search_titles" not in raw:
+        rows_in = raw.get("searches")
+        if not isinstance(rows_in, list) or len(rows_in) > MAX_SEARCHES:
+            raise ValueError(f"searches: нужен список, не больше {MAX_SEARCHES} поисков")
+        rows: list[dict[str, Any]] = []
+        for i, r in enumerate(rows_in, 1):
+            if not isinstance(r, dict):
+                raise ValueError(f"Поиск {i}: ожидался объект")
+            rows.append({"keywords": str(r.get("keywords", "")).strip(), "location": str(r.get("location", "")).strip(),
+                         "enabled": r.get("enabled") is not False, "where": r.get("where", "both")})
+        groups_in, places_in = split_searches(rows) if rows else ([], [])
+    else:
+        groups_in, places_in = raw.get("search_titles"), raw.get("places")
+    if not isinstance(groups_in, list) or not isinstance(places_in, list):
+        raise ValueError("search_titles и places: нужны списки")
+    if len(groups_in) > MAX_TITLE_GROUPS or len(places_in) > MAX_PLACES:
+        raise ValueError(f"Не больше {MAX_TITLE_GROUPS} групп должностей и {MAX_PLACES} мест")
+    groups, places = [], []
+    for i, g in enumerate(groups_in, 1):
+        kw = str(g.get("keywords", "")).strip() if isinstance(g, dict) else ""
+        if not kw or len(kw) > 200:
+            raise ValueError(f"Должности {i}: укажи названия через OR (до 200 символов)")
+        groups.append({"keywords": kw, "enabled": g.get("enabled") is not False})
+    for i, p in enumerate(places_in, 1):
+        loc = str(p.get("location", "")).strip() if isinstance(p, dict) else ""
+        if not loc or len(loc) > 80:
+            raise ValueError(f"Место {i}: укажи место (до 80 символов)")
+        where = p.get("where", "both")
+        if where not in WHERE_VALUES:
+            raise ValueError(f"Место «{loc}»: «где искать» должно быть одно из {', '.join(WHERE_VALUES)}")
+        places.append({"location": loc, "enabled": p.get("enabled") is not False, "where": where})
+    return groups, places
+
+
 def validate(raw: Any) -> dict[str, Any]:
     """Return a clean config or raise ValueError with a Russian message."""
     if not isinstance(raw, dict):
         raise ValueError("Ожидался объект с полями searches, disabled, wishes")
-    searches_in = raw.get("searches")
-    if not isinstance(searches_in, list) or len(searches_in) > MAX_SEARCHES:
-        raise ValueError(f"searches: нужен список, не больше {MAX_SEARCHES} поисков")
-    searches: list[dict[str, Any]] = []
-    for i, s in enumerate(searches_in, 1):
-        if not isinstance(s, dict):
-            raise ValueError(f"Поиск {i}: ожидался объект")
-        kw = str(s.get("keywords", "")).strip()
-        loc = str(s.get("location", "")).strip()
-        if not kw or len(kw) > 200:
-            raise ValueError(f"Поиск {i}: укажите должности (до 200 символов)")
-        if not loc or len(loc) > 80:
-            raise ValueError(f"Поиск {i}: укажите место (до 80 символов)")
-        where = s.get("where", "both")
-        if where not in WHERE_VALUES:
-            raise ValueError(f"Поиск {i}: «где искать» должно быть одно из {', '.join(WHERE_VALUES)}")
-        searches.append({"keywords": kw, "location": loc, "enabled": s.get("enabled") is not False, "where": where})
+    groups, places = _validate_search_lists(raw)
+    # old files (no `places`): searches stay as they were, "worldwide" is off until switched on on the site
+    worldwide = bool(raw.get("worldwide", False)) if "places" in raw or "search_titles" in raw else False
+    searches = combine_searches(groups, places, worldwide)
+    if len(searches) > MAX_SEARCHES:
+        raise ValueError(f"Должности × места дают {len(searches)} поисков, а можно не больше {MAX_SEARCHES}: уберите часть должностей или мест")
     if not any(s["enabled"] for s in searches):
-        raise ValueError("Нужен хотя бы один включённый поиск")
+        raise ValueError("Нужна хотя бы одна включённая должность и одно включённое место")
     disabled_in = raw.get("disabled", [])
     if not isinstance(disabled_in, list) or any(d not in KNOWN_SOURCES for d in disabled_in):
         raise ValueError("disabled: неизвестный источник")
@@ -323,7 +390,7 @@ def validate(raw: Any) -> dict[str, Any]:
     titles = _validate_titles(raw.get("titles"), DEFAULT_TITLES, "Названия должностей")
     if not titles:
         raise ValueError("Названия должностей: нужна хотя бы одна строка, иначе сайты компаний и API ничего не найдут")
-    return {"searches": searches, "disabled": sorted(set(disabled_in)), "wishes": wishes.strip(),
+    return {"search_titles": groups, "places": places, "worldwide": worldwide, "searches": searches, "disabled": sorted(set(disabled_in)), "wishes": wishes.strip(),
             "visit_sites": _validate_lines(raw.get("visit_sites"), DEFAULT_VISIT_SITES, "Сайты для обхода"),
             "web_places": _validate_lines(raw.get("web_places"), DEFAULT_WEB_PLACES, "Места веб-поиска"),
             "titles": titles, "title_stop": _validate_titles(raw.get("title_stop"), DEFAULT_TITLE_STOP, "Стоп-слова"),
