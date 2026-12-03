@@ -555,6 +555,7 @@
       white-space: nowrap;
     }
     .pill.star { background: var(--star-soft); color: var(--star); border-color: transparent; }
+    .pill.prio { background: var(--star-soft); color: var(--star); border-color: transparent; }
     .pill.count { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
     .pill.cv { color: var(--text); }
 
@@ -1222,6 +1223,7 @@
         state.runs = Array.isArray(data.runs) ? data.runs : [];
         state.companies = Array.isArray(data.companies) ? data.companies : [];
         state.where = Array.isArray(data.where) ? data.where : [];
+        state.priorityPlaces = Array.isArray(data.priority_places) ? data.priority_places : [];
         setSyncState("", "Синхронизировано");
         render();
         if (manual) showToast("Данные обновлены");
@@ -1287,25 +1289,56 @@
       return state.search && state.rulesDraft !== (state.search.rules || "");
     }
 
-    function editSearchRow(i, field, value) {
-      state.searchDraft.searches[i][field] = value;
+    // «Что ищем»: two separate lists (title groups and priority places) plus the «весь мир» switch; the server combines them.
+    function editTitle(i, field, value) {
+      state.searchDraft.search_titles[i][field] = value;
       state.searchMsg = "";
       renderSearchButtons();
     }
 
-    function addSearchRow(from) {
-      const list = state.searchDraft.searches;
-      const src = list[from];
-      const key = src.location.trim().toLowerCase();
-      let at = from;
-      list.forEach((s, i) => { if (key && s.location.trim().toLowerCase() === key) at = i; });
-      while (!key && list[at + 1] && !list[at + 1].location.trim()) at++;
-      list.splice(at + 1, 0, { keywords: "", location: src.location, enabled: true, where: src.where || "both" });
+    function addTitle() {
+      state.searchDraft.search_titles.push({ keywords: "", enabled: true });
+      renderSearch();
+      const kws = document.querySelectorAll("#searchBody .p-kw");
+      if (kws.length) kws[kws.length - 1].focus();
+    }
+
+    function removeTitle(i) {
+      state.searchDraft.search_titles.splice(i, 1);
       renderSearch();
     }
 
-    function removeSearchRow(i) {
-      state.searchDraft.searches.splice(i, 1);
+    function editPlaceItem(i, field, value) {
+      state.searchDraft.places[i][field] = value;
+      state.searchMsg = "";
+      renderSearchButtons();
+    }
+
+    // Order of the places is the priority: the top ones get the JSearch reserve first when «весь мир» is off.
+    function movePlaceItem(i, dir) {
+      const list = state.searchDraft.places;
+      const to = i + dir;
+      if (to < 0 || to >= list.length) return;
+      [list[i], list[to]] = [list[to], list[i]];
+      state.searchMsg = "";
+      renderSearch();
+    }
+
+    function removePlaceItem(i) {
+      state.searchDraft.places.splice(i, 1);
+      renderSearch();
+    }
+
+    function addPlaceItem() {
+      state.searchDraft.places.push({ location: "", enabled: true, where: "both" });
+      renderSearch();
+      const locs = document.querySelectorAll("#searchBody .p-loc");
+      if (locs.length) locs[locs.length - 1].focus();
+    }
+
+    function toggleWorldwide(on) {
+      state.searchDraft.worldwide = on;
+      state.searchMsg = "";
       renderSearch();
     }
 
@@ -1547,11 +1580,12 @@
       }
     }
 
-    // Rows are numbered in the file, not on the page: name the card instead of «Поиск 25».
     function emptySearchHint() {
-      const s = state.searchDraft.searches.find((x) => !x.location.trim() || !x.keywords.trim());
-      if (!s) return "";
-      return s.location.trim() ? `в карточке «${s.location.trim()}» пустые должности` : "у одной карточки не указано место";
+      const d = state.searchDraft;
+      if (d.search_titles.some((x) => !x.keywords.trim())) return "в списке должностей пустая строка";
+      if (d.places.some((x) => !x.location.trim())) return "в списке мест пустая строка";
+      const n = d.search_titles.length * (d.places.length + (d.worldwide ? 1 : 0)) ;
+      return n > 60 ? `должности × места дают ${n} поисков, максимум 60` : "";
     }
 
     // Only the companies query changed: save it alone onto the current settings, like before.
@@ -1674,6 +1708,29 @@
       renderSearch();
     }
 
+    // SerpApi spends its quota by plan (scripts/serpapi_plan.py): Google Jobs where it has data, Google search of job boards,
+    // and finding the boards of companies that have none. Stats per strategy come from source-health.json.
+    const SERP_STRATEGIES = [["jobs", "Google Jobs: ОАЭ и Саудовская Аравия"], ["boards", "Доски вакансий (Greenhouse, Lever, Ashby…)"],
+      ["scout", "Разведка досок компаний без своей доски"]];
+
+    function serpPlanText(h) {
+      const acc = h && h.account;
+      const base = "Тратится по плану: сначала 2 запроса Google Jobs, потом разведка досок компаний (пока есть кого искать) и поиск по доскам вакансий. Не больше, чем позволяет остаток квоты до её обновления.";
+      if (!acc || acc.left == null) return base;
+      const renews = acc.renews ? `, обновится ${acc.renews.split("-").reverse().join(".")}` : "";
+      return `${base} Осталось ${acc.left} из ${acc.per_month || 250}${renews}.`;
+    }
+
+    function serpStrategyRows(st) {
+      const by = (st && st.by_strategy) || {};
+      const rows = SERP_STRATEGIES.filter(([k]) => by[k]).map(([k, label]) => {
+        const r = by[k];
+        const tail = k === "scout" ? `найдено досок ${r.boards_found || 0}` : `найдено ${r.results || 0}, подходящих ${r.relevant || 0}, новых ${r.new || 0}`;
+        return `<div class="sub">${esc(label)}: ${r.requests || 0} запросов, ${esc(tail)}${r.errors ? `, ошибок ${r.errors}` : ""}</div>`;
+      });
+      return rows.length ? `<div class="sub"><b>За месяц по стратегиям</b></div>${rows.join("")}` : "";
+    }
+
     function apiRow(id, src, h, d) {
       const on = !d.disabled.includes(id);
       const st = (h && h.stats) || null;
@@ -1688,7 +1745,7 @@
       } else if (st) {
         quota = `${st.requests || 0} запросов в месяце`;
       }
-      const limitRow = id === "SerpApi" ? `<div class="sub">${limitInput("serpapi_queries", "поисков за запуск")}Бесплатно 250 в месяц: это около 8 в день</div>`
+      const limitRow = id === "SerpApi" ? `<div class="sub">${limitInput("serpapi_queries", "поисков в день, не больше")}${esc(serpPlanText(h))}</div>${serpStrategyRows(st)}`
         : id === "JSearch" ? `<div class="sub">${limitInput("jsearch_reserve", "запасных поисков")}</div>` : "";
       const tag = id === "SerpApi" ? "основной" : id === "JSearch" ? "запасной" : "";
       const stats = st ? `за месяц: найдено ${st.results}, подходящих ${st.relevant}, новых ${st.new}${st.errors ? `, ошибок ${st.errors}` : ""}` : "";
@@ -1703,80 +1760,25 @@
       return `<details class="where-intro more"><summary>${esc(short)} <span>Подробнее</span></summary>${esc(long)}</details>`;
     }
 
-    function placeGroups(searches) {
-      const groups = [];
-      const byKey = new Map();
-      searches.forEach((s, i) => {
-        const key = s.location.trim().toLowerCase();
-        const last = groups[groups.length - 1];
-        // a place with no name yet is one card with the rows right after it
-        if (!key && last && !last.key && last.idx[last.idx.length - 1] === i - 1) { last.idx.push(i); return; }
-        if (!key || !byKey.has(key)) { const g = { key, idx: [] }; groups.push(g); if (key) byKey.set(key, g); }
-        (key ? byKey.get(key) : groups[groups.length - 1]).idx.push(i);
-      });
-      return groups;
-    }
-
-    function placeCard(g, gi, all) {
-      const total = all.length;
-      const d = state.searchDraft;
-      const rows = g.idx.map((i) => d.searches[i]);
-      const first = rows[0];
-      const anyOn = rows.some((s) => s.enabled);
-      const wheres = new Set(rows.map((s) => s.where || "both"));
-      const where = wheres.size === 1 ? [...wheres][0] : "";
-      const ids = g.idx.join(",");
-      return `<div class="splace ${anyOn ? "" : "off"}">
-        <div class="phead">
-          <input type="checkbox" ${anyOn ? "checked" : ""} title="Искать в этом месте" onchange="editPlace('${ids}', 'enabled', this.checked); renderSearch()">
-          <input class="s-text p-loc" value="${esc(first.location)}" placeholder="Место: Germany, Amsterdam, Netherlands…" oninput="editPlace('${ids}', 'location', this.value)" onchange="renderSearch()">
-          <select class="s-text p-where" title="Где искать" onchange="editPlace('${ids}', 'where', this.value)">
-            ${where ? "" : `<option value="" selected>По-разному</option>`}
-            ${Object.entries(WHERE_LABELS).map(([k, l]) => `<option value="${k}" ${where === k ? "selected" : ""}>${l}</option>`).join("")}
-          </select>
-          <span class="pbtns"><button type="button" class="btn-ghost s-del sm" title="Выше: раньше получает квоту Google Jobs" onclick="movePlace(${gi}, -1)" ${gi === 0 ? "disabled" : ""}>↑</button>
-          <button type="button" class="btn-ghost s-del sm" title="Ниже" onclick="movePlace(${gi}, 1)" ${gi === total - 1 ? "disabled" : ""}>↓</button>
-          <button type="button" class="btn-ghost s-del sm" title="Убрать место со всеми должностями" onclick="removePlace('${ids}')">✕</button></span>
-        </div>
-        ${g.idx.map((i) => { const s = d.searches[i]; return `<div class="prow ${s.enabled ? "" : "off"}">
-          <input type="checkbox" ${s.enabled ? "checked" : ""} title="Включён" onchange="editSearchRow(${i}, 'enabled', this.checked); renderSearch()">
-          <textarea class="s-text p-kw" rows="1" placeholder="Должности: Head of Product OR Product Director" oninput="editSearchRow(${i}, 'keywords', this.value); autoGrow(this)">${esc(s.keywords)}</textarea>
-          <button type="button" class="btn-ghost s-del sm" title="Убрать эти должности" onclick="removeSearchRow(${i})">✕</button>
-        </div>`; }).join("")}
-        <button type="button" class="padd" onclick="addSearchRow(${g.idx[0]})">+ должности</button>
+    function titleRow(g, i) {
+      return `<div class="prow ${g.enabled ? "" : "off"}">
+        <input type="checkbox" ${g.enabled ? "checked" : ""} title="Включено" onchange="editTitle(${i}, 'enabled', this.checked); renderSearch()">
+        <textarea class="s-text p-kw" rows="1" placeholder="Должности: Head of Product OR Product Director" oninput="editTitle(${i}, 'keywords', this.value); autoGrow(this)">${esc(g.keywords)}</textarea>
+        <button type="button" class="btn-ghost s-del sm" title="Убрать эти должности" onclick="removeTitle(${i})">✕</button>
       </div>`;
     }
 
-    function editPlace(ids, field, value) {
-      if (field === "where" && !value) return;
-      for (const i of ids.split(",").map(Number)) state.searchDraft.searches[i][field] = value;
-      state.searchMsg = "";
-      renderSearchButtons();
-    }
-
-    // Order of the cards is the priority: the top searches get the Google Jobs (SerpApi) quota first.
-    function movePlace(gi, dir) {
-      const list = state.searchDraft.searches;
-      const groups = placeGroups(list);
-      const to = gi + dir;
-      if (to < 0 || to >= groups.length) return;
-      [groups[gi], groups[to]] = [groups[to], groups[gi]];
-      state.searchDraft.searches = groups.flatMap((g) => g.idx.map((i) => list[i]));
-      state.searchMsg = "";
-      renderSearch();
-    }
-
-    function removePlace(ids) {
-      const drop = new Set(ids.split(",").map(Number));
-      state.searchDraft.searches = state.searchDraft.searches.filter((_, i) => !drop.has(i));
-      renderSearch();
-    }
-
-    function addPlace() {
-      state.searchDraft.searches.push({ keywords: "", location: "", enabled: true, where: "both" });
-      renderSearch();
-      const locs = document.querySelectorAll("#searchBody .p-loc");
-      if (locs.length) locs[locs.length - 1].focus();
+    function placeRow(p, i, total) {
+      return `<div class="splace ${p.enabled ? "" : "off"}"><div class="phead">
+        <input type="checkbox" ${p.enabled ? "checked" : ""} title="Приоритетное место" onchange="editPlaceItem(${i}, 'enabled', this.checked); renderSearch()">
+        <input class="s-text p-loc" value="${esc(p.location)}" placeholder="Место: Germany, Amsterdam, Netherlands…" oninput="editPlaceItem(${i}, 'location', this.value)" onchange="renderSearch()">
+        <select class="s-text p-where" title="Где искать" onchange="editPlaceItem(${i}, 'where', this.value)">
+          ${Object.entries(WHERE_LABELS).map(([k, l]) => `<option value="${k}" ${p.where === k ? "selected" : ""}>${l}</option>`).join("")}
+        </select>
+        <span class="pbtns"><button type="button" class="btn-ghost s-del sm" title="Выше" onclick="movePlaceItem(${i}, -1)" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button type="button" class="btn-ghost s-del sm" title="Ниже" onclick="movePlaceItem(${i}, 1)" ${i === total - 1 ? "disabled" : ""}>↓</button>
+        <button type="button" class="btn-ghost s-del sm" title="Убрать место" onclick="removePlaceItem(${i})">✕</button></span>
+      </div></div>`;
     }
 
     function autoGrow(el) {
@@ -1805,11 +1807,21 @@
       };
       const lim = (key) => esc(d.limits[key] ?? "…");
       if (tab === "searches") {
+        const nSearches = d.search_titles.filter((x) => x.enabled).length * (d.places.filter((x) => x.enabled).length + (d.worldwide ? 1 : 0));
         box.innerHTML = `
           <h2 class="search-h">Что ищет агент</h2>
-          <div class="where-intro">Карточка на место: должности через OR и где искать. Порядок карточек важен: Google Jobs (SerpApi) берёт первые ${lim("serpapi_queries")} включённых поисков сверху (↑↓ двигают место), JSearch до ${lim("jsearch_reserve")} из них, где Google пуст; Careerjet и Jooble берут все (числа на вкладке «Источники»).</div>
-          ${placeGroups(d.searches).map(placeCard).join("")}
-          <button type="button" class="btn-ghost" onclick="addPlace()">+ Добавить место</button>
+          <div class="where-intro">Должности и места задаются отдельно: поиск идёт по каждой включённой должности в каждом включённом месте. Всего поисков: ${nSearches}.</div>
+          <div class="sgroup"><h4>Должности</h4>
+            <div class="where-intro">Группы названий через OR. Один запрос на группу и место.</div>
+            ${d.search_titles.map(titleRow).join("")}
+            <button type="button" class="btn-ghost" onclick="addTitle()">+ Должности</button></div>
+          <div class="sgroup"><h4>Весь мир</h4>
+            <label class="ssrc"><input type="checkbox" ${d.worldwide ? "checked" : ""} onchange="toggleWorldwide(this.checked)"> <span>Искать по всему миру, без привязки к месту</span></label>
+            <div class="where-intro">Вакансии из любой страны проходят, если роль подходит. Пока включено, приоритетные места ниже ищутся только в LinkedIn: квота JSearch не тратится на них, а запрос по всему миру идёт первым. SerpApi работает по своему плану (вкладка «Источники»).</div></div>
+          <div class="sgroup"><h4>Приоритетные места</h4>
+            <div class="where-intro">Вакансии отсюда получают чуть больше баллов и помечаются в трекере 📍. Без «весь мир» только по этим местам и ищем; порядок ↑↓ задаёт, кто первым берёт JSearch (до ${lim("jsearch_reserve")} поисков); Careerjet и Jooble берут все. SerpApi ищет по этим местам и должностям по кругу (вкладка «Источники»).</div>
+            ${d.places.map((p, i) => placeRow(p, i, d.places.length)).join("")}
+            <button type="button" class="btn-ghost" onclick="addPlaceItem()">+ Добавить место</button></div>
           ${limitInput("window_days", "Смотреть назад от прошлого запуска, дней")}
           <h2 class="search-h">Названия должностей</h2>
           ${moreIntro("Фильтр вакансий из API, агрегаторов, сайтов компаний и Telegram. По одному названию в строке, * заменяет окончание слова.", "Письма и публичный поиск LinkedIn идут без этого фильтра. Регистр, запятые и «of» не важны. Решает потом всё равно агент по правилам.")}
@@ -1825,7 +1837,7 @@
         for (const [id, src] of Object.entries(state.search.sources)) (groups[src.group] = groups[src.group] || []).push([id, src]);
         const html = Object.entries(groups).map(([g, items]) => {
           if (g === "Поисковые API") {
-            return `<div class="sgroup"><h4>${esc(g)}</h4><div class="where-intro">Ключи на сервере, здесь только «есть / нет». JSearch берёт на себя поиски, по которым SerpApi пуст.</div>${items.map(([id, src]) => apiRow(id, src, health[id], d)).join("")}</div>`;
+            return `<div class="sgroup"><h4>${esc(g)}</h4><div class="where-intro">Ключи на сервере, здесь только «есть / нет». JSearch ищет по приоритетным местам, SerpApi по своему плану.</div>${items.map(([id, src]) => apiRow(id, src, health[id], d)).join("")}</div>`;
           }
           const row = ([id, src]) => {
             const info = sourceInfo(health[id]);
@@ -2019,6 +2031,14 @@
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       showToast(`Выгружено строк: ${list.length}`);
+    }
+
+    // Job is in one of the priority places set on «Поиск» (English place names; jobs carry English location and Russian country).
+    const PLACE_ALIASES = { germany: ["герман"], netherlands: ["нидерланд"], spain: ["испани"], portugal: ["португал"], "united kingdom": ["великобритан", "uk"], switzerland: ["швейцар"] };
+    function isPriorityPlace(job) {
+      const hay = `${job.location || ""} ${job.country || ""}`.toLowerCase();
+      return (state.priorityPlaces || []).some((place) => place.toLowerCase().split(/[,/]/).map((t) => t.trim()).filter(Boolean)
+        .some((t) => hay.includes(t) || (PLACE_ALIASES[t] || []).some((a) => hay.includes(a))));
     }
 
     function followBadgeHtml(job) {
@@ -2349,6 +2369,7 @@
                 ${isClosed ? `<span class="pill closed-badge">Закрыта ${esc(fmtDM(job.closed))}${st === "applied" ? " · вы откликались" : ""}</span>` : ""}
                 ${followBadgeHtml(job)}
                 ${mandatory ? '<span class="pill star">★ Обязательная</span>' : ""}
+                ${isPriorityPlace(job) ? '<span class="pill prio" title="Приоритетное место из «Поиска»">📍 Приоритетное место</span>' : ""}
                 <span class="pill">${esc(ROLE_LABELS[job.role] || job.role)}</span>
                 ${resumeTag ? `<span class="pill cv">CV: ${esc(resumeTag)}</span>` : ""}
               </div>

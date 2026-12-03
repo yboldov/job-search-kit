@@ -1,4 +1,57 @@
 {
+  "search_titles": [
+    {
+      "keywords": "Chief Product Officer OR Head of Product OR Product Director",
+      "enabled": true
+    },
+    {
+      "keywords": "Group Product Manager OR Senior Product Manager",
+      "enabled": true
+    }
+  ],
+  "places": [
+    {
+      "location": "Germany",
+      "enabled": true,
+      "where": "both"
+    },
+    {
+      "location": "Netherlands",
+      "enabled": true,
+      "where": "both"
+    },
+    {
+      "location": "Spain",
+      "enabled": true,
+      "where": "both"
+    },
+    {
+      "location": "Portugal",
+      "enabled": true,
+      "where": "both"
+    },
+    {
+      "location": "European Union",
+      "enabled": true,
+      "where": "linkedin"
+    },
+    {
+      "location": "Remote",
+      "enabled": true,
+      "where": "linkedin"
+    },
+    {
+      "location": "United Kingdom",
+      "enabled": true,
+      "where": "both"
+    },
+    {
+      "location": "Switzerland",
+      "enabled": true,
+      "where": "both"
+    }
+  ],
+  "worldwide": false,
   "searches": [
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
@@ -62,6 +115,12 @@
     },
     {
       "keywords": "Chief Product Officer OR Head of Product OR Product Director",
+      "location": "Remote",
+      "enabled": true,
+      "where": "linkedin"
+    },
+    {
+      "keywords": "Group Product Manager OR Senior Product Manager",
       "location": "Remote",
       "enabled": true,
       "where": "linkedin"

@@ -443,7 +443,8 @@ class TrackerHandler(BaseHTTPRequestHandler):
                 return
             self._send_json(
                 HTTPStatus.OK,
-                {"jobs": jobs, "runs": [normalize_run(r) for r in runs], "companies": companies, "where": where},
+                {"jobs": jobs, "runs": [normalize_run(r) for r in runs], "companies": companies, "where": where,
+                 "priority_places": [p["location"] for p in search_config.load()["places"] if p["enabled"]]},
             )
             return
 

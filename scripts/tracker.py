@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import semantic
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = REPO_ROOT / "data"
 JOBS_PATH = DATA_DIR / "jobs.json"
@@ -260,10 +262,22 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     unique = dedupe_candidates(candidates)
     existing = load_json(JOBS_PATH)
     existing_ids = {j.get("doc_id") for j in existing}
+    vectors = semantic.Vectors()
+    # one batch for every title that can be compared (the model being down only means no marks)
+    try:  # raw, not yet validated candidates: bad data here must not stop the save
+        vectors.warm([
+            t
+            for item in unique
+            if item.get("title") and item.get("company")
+            for t in [item["title"]] + [j["title"] for j in existing + unique if j.get("title") and semantic._same_company(item["company"], j.get("company", ""))]
+        ])
+    except Exception:
+        pass
     found_date = today_utc().isoformat()
 
     added: list[dict[str, Any]] = []
     warnings: list[str] = []
+    possible_duplicates: list[dict[str, Any]] = []
     for item in unique:
         for req in ("title", "company", "country", "role", "url", "source", "note"):
             if req not in item or item[req] in ("", None):
@@ -307,6 +321,16 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
                 warnings.append(f"Assessment dropped for {doc_id}: {exc}")
         else:
             warnings.append(f"No assessment: {doc_id}")
+        try:  # a failure here must never lose the job
+            hit = semantic.find_similar(record["title"], record["company"], existing, vectors=vectors)
+        except Exception:
+            hit = None
+        if hit:
+            older = hit["job"]
+            record["possible_duplicate_of"] = older["doc_id"]
+            record["possible_duplicate_score"] = round(hit["score"], 2)
+            record["note"] = f"Возможный дубль: {older['title']}. {record['note']}"
+            possible_duplicates.append({"doc_id": doc_id, "of": older["doc_id"], "score": record["possible_duplicate_score"]})
         existing.append(record)
         added.append(record)
 
@@ -314,7 +338,34 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {"added_count": len(added), "added": [r["doc_id"] for r in added], "skipped_duplicates": len(candidates) - len(added)}
     if warnings:
         result["warnings"] = warnings
+    result["possible_duplicates"] = possible_duplicates
+    result["duplicates_checked"] = not vectors.failed  # False: the local model did not answer, nothing was compared
     return result
+
+
+def possible_duplicates() -> list[dict[str, Any]]:
+    """Read-only: pairs of jobs of one company with near-identical titles inside data/jobs.json."""
+    jobs = [j for j in load_json(JOBS_PATH) if j.get("title") and j.get("company") and j["company"] != UNKNOWN_COMPANY]
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for job in jobs:
+        groups.setdefault(company_key(job["company"]), []).append(job)
+    groups = {k: g for k, g in groups.items() if k and len(g) > 1}
+    vectors = semantic.Vectors()
+    vectors.warm([j["title"] for g in groups.values() for j in g])
+    if vectors.failed:
+        print("warning: embedding model unavailable, no pairs checked", file=sys.stderr)
+    limit = semantic.threshold()
+    pairs: list[dict[str, Any]] = []
+    for group in groups.values():
+        for i, a in enumerate(group):
+            for b in group[i + 1:]:
+                va, vb = vectors.cache.get(a["title"]), vectors.cache.get(b["title"])
+                if va is None or vb is None:
+                    continue
+                score = semantic.cosine(va, vb)
+                if score >= limit:
+                    pairs.append({"company": a["company"], "doc_ids": [a["doc_id"], b["doc_id"]], "titles": [a["title"], b["title"]], "score": round(score, 3)})
+    return sorted(pairs, key=lambda p: -p["score"])
 
 
 _NAME_TAILS = {"io", "com", "ai", "ltd", "limited", "llc", "inc", "gmbh", "ab", "plc"}
@@ -572,6 +623,8 @@ def main() -> None:
     p_rej = sub.add_parser("rejections", help="Compact summary of rejected jobs and reasons")
     p_rej.add_argument("--limit", type=int, default=15)
 
+    sub.add_parser("possible-duplicates", help="Read-only: likely duplicate pairs (same company, similar titles) in data/jobs.json")
+
     p_closed = sub.add_parser("closed", help="Record closed-check results: [{doc_id, state}]")
     p_closed.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
 
@@ -598,6 +651,8 @@ def main() -> None:
         print(rejections_summary(args.limit))
     elif args.cmd == "search-notes":
         print(search_notes())
+    elif args.cmd == "possible-duplicates":
+        print(json.dumps(possible_duplicates(), ensure_ascii=False, indent=2))
     elif args.cmd == "closed":
         print(json.dumps(set_closed(read_input_json(args.input)), ensure_ascii=False, indent=2))
     elif args.cmd == "record-run":

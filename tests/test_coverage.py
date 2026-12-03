@@ -12,6 +12,25 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import fetch_aggregators as agg  # noqa: E402
 import fetch_api_jobs as api  # noqa: E402
 import search_config  # noqa: E402
+import serpapi_plan  # noqa: E402
+
+
+@contextlib.contextmanager
+def serp_offline(fetch, companies: list | None = None, state: dict | None = None, account: dict | None = None):
+    """SerpApi without network or repository files: `fetch` answers every search, the quota check fails unless given."""
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        comp, hp = Path(tmp) / "companies.json", Path(tmp) / "serpapi-state.json"
+        comp.write_text(json.dumps(companies or []), encoding="utf-8")
+        hp.write_text(json.dumps(state or {}), encoding="utf-8")
+
+        def acc(_key):
+            if account is None:
+                raise OSError("offline")
+            return account
+        with mock.patch.object(api, "serp_fetch", fetch), mock.patch.object(serpapi_plan, "COMPANIES_PATH", comp), \
+                mock.patch.object(serpapi_plan, "STATE_PATH", hp), mock.patch.object(serpapi_plan, "account", acc):
+            yield comp
 
 
 class ApiTests(unittest.TestCase):
@@ -28,7 +47,7 @@ class ApiTests(unittest.TestCase):
         buf = io.StringIO()
         keys = {"SERPAPI_KEY": "k", "JSEARCH_KEY": "k", "JOOBLE_KEY": "k", "CAREERJET_KEY": "k"}
         with mock.patch.object(search_config, "load", return_value=cfg), mock.patch.object(api, "load_keys", return_value=keys), \
-                mock.patch.object(api, "serpapi", fake("SerpApi")), mock.patch.object(api, "jsearch", fake("JSearch")), \
+                serp_offline(fake("SerpApi")), mock.patch.object(api, "jsearch", fake("JSearch")), \
                 mock.patch.object(api, "careerjet", fake("Careerjet")), mock.patch.object(api, "jooble", fake("Jooble")), \
                 mock.patch.object(sys, "argv", ["x"]), contextlib.redirect_stdout(buf):
             api.main()

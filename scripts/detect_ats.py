@@ -105,7 +105,10 @@ def detect(company: dict[str, Any]) -> tuple[str, str, str, bool]:
     return "none", "", note, transient
 
 
-def save_results(checked: list[dict[str, Any]], path: Path) -> None:
+FIELDS = ("ats_checked", "ats", "ats_slug", "ats_note")
+
+
+def save_results(checked: list[dict[str, Any]], path: Path, fields: tuple[str, ...] = FIELDS) -> None:
     """Write only the ATS fields onto a fresh read of the file: the site may edit it while the boards are checked."""
     by_id = {c.get("doc_id"): c for c in checked}
     companies = json.loads(path.read_text(encoding="utf-8"))
@@ -113,7 +116,7 @@ def save_results(checked: list[dict[str, Any]], path: Path) -> None:
         new = by_id.get(row.get("doc_id"))
         if not new:
             continue
-        for key in ("ats_checked", "ats", "ats_slug", "ats_note"):
+        for key in fields:
             if key in new:
                 row[key] = new[key]
             else:
