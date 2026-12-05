@@ -42,7 +42,7 @@ INDEX_PATH = WEB_DIR / "index.html"
 LETTER_QUEUE = Path(os.environ.get("JOB_SEARCH_LETTER_QUEUE", "/var/lib/jobtracker/letters"))
 LETTER_MAX_PENDING = 5
 
-ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
+ALLOWED_STATUSES = tracker.ALLOWED_STATUSES
 MAX_BODY_BYTES = 1024 * 1024  # 1 MiB
 SOCKET_TIMEOUT_SECONDS = 15.0
 
@@ -55,7 +55,6 @@ LETTER_RE = re.compile(r"^/api/jobs/([^/]+)/letter$")
 LETTER_SAVE_RE = re.compile(r"^/api/jobs/([^/]+)/letter/save$")
 LETTER_POLL_RE = re.compile(r"^/api/letter/([a-f0-9]{16,32})$")
 WHERE_RE = re.compile(r"^/api/where/([^/]+)/checked$")
-FOLLOW_UP_DAYS = 7
 REJECT_REASON_CODES = (
     "local_language", "company_too_big", "wrong_role", "wrong_country",
     "wrong_industry", "closed", "other",
@@ -572,15 +571,7 @@ class TrackerHandler(BaseHTTPRequestHandler):
                 jobs = read_json_list(JOBS_PATH)
                 for job in jobs:
                     if job.get("doc_id") == doc_id:
-                        job["status"] = new_status
-                        job["status_changed"] = utc_now_iso()
-                        if new_status == "applied":
-                            if not job.get("follow_up"):
-                                job["follow_up"] = (utc_today() + timedelta(days=FOLLOW_UP_DAYS)).isoformat()
-                                job["follow_up_auto"] = True
-                        elif job.get("follow_up_auto") is True:
-                            job.pop("follow_up", None)
-                            job.pop("follow_up_auto", None)
+                        tracker.apply_status(job, new_status, utc_now_iso())
                         updated_job = dict(job)
                         break
                 if updated_job is None:

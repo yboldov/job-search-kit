@@ -27,6 +27,7 @@ RUNS_PATH = DATA_DIR / "runs.json"
 ALLOWED_ROLES = {"cpo", "head_product", "product_director", "group_pm", "senior_pm"}
 ALLOWED_FORMATS = {"офис", "гибрид", "удалённо", "релокация"}
 ALLOWED_VERDICTS = {"apply", "caution", "skip"}
+ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
 REJECT_REASON_LABELS = {
     "local_language": "нужен местный язык",
     "company_too_big": "компания слишком большая",
@@ -95,11 +96,18 @@ def compute_window(ref_date: date | None = None) -> dict[str, Any]:
         latest_date = date.fromisoformat(latest_str)
         base_start = latest_date - timedelta(days=search_config.load()["limits"]["window_days"])
 
-    checked_history = " ".join(str(r.get("must_checked", "")) for r in runs).lower()
+    checked_names: set[str] = set()  # exact names: a checked «Metaplay» must not count as «Meta»
+    checked_text = ""  # old runs kept must_checked as free text: substring match there, as before
+    for r in runs:
+        mc = r.get("must_checked", "")
+        if isinstance(mc, list):
+            checked_names.update(str(x).strip().lower() for x in mc)
+        else:
+            checked_text += " " + str(mc).lower()
     new_must_companies = [
         c["name"]
         for c in companies
-        if c.get("must_check") and c["name"].lower() not in checked_history
+        if c.get("must_check") and c["name"].lower() not in checked_names and c["name"].lower() not in checked_text
     ]
 
     start_dt = datetime.combine(base_start, datetime.min.time(), tzinfo=timezone.utc)
@@ -249,6 +257,34 @@ def set_closed(items: list[dict[str, Any]]) -> dict[str, Any]:
                 suspects.append(job["doc_id"])
     save_json(JOBS_PATH, jobs)
     return {"closed": newly_closed, "suspect": suspects}
+
+
+def apply_status(job: dict[str, Any], new_status: str, changed_at: str) -> None:
+    """Set a job's status the same way for the site and the CLI.
+
+    No automatic follow-up date is set any more (2026-12-04); an old automatic
+    one (follow_up_auto true) is dropped on any status change. A date set by
+    hand stays.
+    """
+    if new_status not in ALLOWED_STATUSES:
+        raise ValueError(f"Invalid status {new_status!r}; expected one of {', '.join(ALLOWED_STATUSES)}")
+    job["status"] = new_status
+    job["status_changed"] = changed_at
+    if job.get("follow_up_auto") is True:
+        job.pop("follow_up", None)
+        job.pop("follow_up_auto", None)
+
+
+def set_status(doc_id: str, new_status: str) -> dict[str, Any]:
+    """Change one job's status in data/jobs.json (for the agent, without the site)."""
+    jobs = load_json(JOBS_PATH)
+    for job in jobs:
+        if job.get("doc_id") == doc_id:
+            changed_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            apply_status(job, new_status, changed_at)
+            save_json(JOBS_PATH, jobs)
+            return job
+    raise ValueError(f"Unknown doc_id: {doc_id}")
 
 
 def slugify(text: str) -> str:
@@ -630,6 +666,10 @@ def main() -> None:
 
     sub.add_parser("search-notes", help="Wishes and switched-off sources set on the site, and whether the rules changed")
 
+    p_status = sub.add_parser("set-status", help="Set one job's status (same rules as the site): doc_id status")
+    p_status.add_argument("doc_id")
+    p_status.add_argument("status", choices=ALLOWED_STATUSES)
+
     p_run = sub.add_parser("record-run", help="Record or update daily run metadata")
     p_run.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
 
@@ -655,6 +695,12 @@ def main() -> None:
         print(json.dumps(possible_duplicates(), ensure_ascii=False, indent=2))
     elif args.cmd == "closed":
         print(json.dumps(set_closed(read_input_json(args.input)), ensure_ascii=False, indent=2))
+    elif args.cmd == "set-status":
+        try:
+            job = set_status(args.doc_id, args.status)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        print(json.dumps({"doc_id": job["doc_id"], "status": job["status"], "status_changed": job["status_changed"]}, ensure_ascii=False))
     elif args.cmd == "record-run":
         item = read_input_json(args.input)
         print(json.dumps(record_run(item), ensure_ascii=False, indent=2))

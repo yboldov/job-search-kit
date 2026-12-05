@@ -1926,9 +1926,14 @@
       return m ? `${Number(m[2])} ${MONTHS[Number(m[1]) - 1]}` : String(iso || "");
     }
 
+    // Срок «напомнить», поставленный руками. Старые автосроки (+7 дней от «Отклик», follow_up_auto) не показываем.
+    function manualFollow(job) {
+      return job.follow_up && job.follow_up_auto !== true ? job.follow_up : "";
+    }
+
     // Сколько дней до срока: <0 просрочено, 0 сегодня; null — срок не показываем.
     function followDelta(job) {
-      if (!job.follow_up || job.closed || (job.status || "new") === "rejected") return null;
+      if (!manualFollow(job) || job.closed || (job.status || "new") === "rejected") return null;
       return daysBetween(todayIso(), job.follow_up);
     }
 
@@ -1978,8 +1983,8 @@
           const sb = b.assessment ? b.assessment.score : -1;
           if (sa !== sb) return sb - sa;
         } else if (sortBy === "due") {
-          const fa = a.follow_up || "";
-          const fb = b.follow_up || "";
+          const fa = manualFollow(a);
+          const fb = manualFollow(b);
           if (fa && !fb) return -1;
           if (!fa && fb) return 1;
           if (fa !== fb) return fa.localeCompare(fb);
@@ -2018,7 +2023,7 @@
         STATUS_LABELS[j.status || "new"] || j.status,
         j.assessment && typeof j.assessment.score === "number" ? j.assessment.score : "",
         j.assessment ? (VERDICT_LABELS[j.assessment.verdict] || "") : "",
-        j.follow_up || "", j.url, j.source, j.posted, j.found, j.note, j.user_note, reasonText(j), j.closed || "",
+        manualFollow(j), j.url, j.source, j.posted, j.found, j.note, j.user_note, reasonText(j), j.closed || "",
       ]);
       const csv = "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n";
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -2055,13 +2060,12 @@
       return `
         <div class="follow-box">
           <div class="follow-row">
-            <input type="date" id="fu-input-${id}" value="${esc(job.follow_up || "")}" onchange="setFollowFromInput('${id}')">
+            <input type="date" id="fu-input-${id}" value="${esc(manualFollow(job))}" onchange="setFollowFromInput('${id}')">
             <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 3)">+3 дня</button>
             <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 7)">+7 дней</button>
             <button type="button" class="btn-ghost" onclick="setFollowDays('${id}', 14)">+14 дней</button>
-            ${job.follow_up ? `<button type="button" class="btn-ghost" onclick="saveFollow('${id}', null)">Убрать срок</button>` : ""}
+            ${manualFollow(job) ? `<button type="button" class="btn-ghost" onclick="saveFollow('${id}', null)">Убрать срок</button>` : ""}
           </div>
-          <div class="follow-hint">Ставится сам на +7 дней, когда вы нажимаете «✈ Отклик».</div>
         </div>`;
     }
 
