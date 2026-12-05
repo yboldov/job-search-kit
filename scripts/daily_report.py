@@ -37,7 +37,7 @@ GROUP_OTHER = "другие страны"
 GROUP_ORDER = (GROUP_DE, GROUP_NL_ES_PT, GROUP_EU, GROUP_UK_CH)
 # word stems, Russian and English: «Германия / Польша», «Berlin, Germany» all match
 GERMANY = ("германи", "germany", "deutschland", "берлин", "berlin", "мюнхен", "munich", "münchen", "гамбург",
-           "hamburg", "франкфурт", "frankfurt", "кёльн", "кельн", "cologne", "köln")
+           "hamburg", "франкфурт", "frankfurt", "кельн", "cologne", "köln")
 NL_ES_PT = ("нидерланд", "netherlands", "голланд", "holland", "амстердам", "amsterdam", "роттердам", "rotterdam",
             "испани", "spain", "españa", "мадрид", "madrid", "барселон", "barcelona", "валенси", "valencia",
             "португали", "portugal", "лиссабон", "lisbon", "lisboa", "порту", "porto")
@@ -247,7 +247,7 @@ def prefilter_report(days: int = 7, path: Path | None = None) -> dict[str, Any]:
     """Script marks vs what the agent saved (jobs.json, by url). «reject but saved» = jobs the pre-filter would
     have lost; the filter should only be switched on if that list stays empty or the user accepts it."""
     path = path or PREFILTER_LOG
-    since = (date.today() - timedelta(days=days)).isoformat()
+    since = (tracker.today_utc() - timedelta(days=days)).isoformat()
     rows: dict[str, dict[str, Any]] = {}
     if path.exists():
         for line in path.read_text(encoding="utf-8").splitlines():

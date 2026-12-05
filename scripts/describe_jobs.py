@@ -83,7 +83,6 @@ def linkedin_text(body: str) -> str:
 
 def jsonld_description(body: str) -> str:
     """JobPosting.description from schema.org JSON-LD (most ATS pages have it, JS-rendered ones too)."""
-    import json
     for raw in JSONLD_RE.findall(body):
         try:
             data = json.loads(raw.strip())
@@ -170,7 +169,7 @@ def describe(items: list[str], max_chars: int = MAX_CHARS, out_dir: Path = OUT_D
             last = time.monotonic()
         attempt(key)
     for key in order:  # the spec: a failed one is tried once more after the others
-        if not seen[key]["text"] and not seen[key]["error"].startswith("HTTP 404"):
+        if not seen[key]["text"] and not seen[key].get("closed") and not seen[key]["error"].startswith("HTTP 404"):
             if key.startswith("li-"):
                 deadline.sleep(gap)
             attempt(key)

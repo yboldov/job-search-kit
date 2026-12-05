@@ -57,4 +57,6 @@ Before screening run `python3 scripts/tracker.py rejections`. It prints how many
      - None: `Сегодня новых вакансий не нашёл. Проверено: обязательные компании (X из Y), LinkedIn (какими путями, сколько алертов), агрегаторы, карьерные сайты.`
   2. Any mandatory company that couldn't be checked — name it (from `info.mandatory` of `run_sources.py collect`).
   2a. Company sites: `Сайты компаний: N проверено, M новых` (N = `info.company_sites.checked`, M = new jobs from company sites).
+  2b. `Правила/поиск менялись с прошлого запуска` (if so), `Закрылись: N`, `Сбои источников: …`, health alerts one per line, `веб-поиск: N запросов, M результатов` (or `веб-поиск: ошибка (N запросов)` / `веб-поиск: не запускался`).
   3. Tracker link: <tracker URL>
+- `run_sources.py finish` prints these lines ready-made (`notification.lines`, the best job with its score in brackets; M in «Сайты компаний» = new candidates from company sites); the agent only adds possible duplicates and at most one line of its own.

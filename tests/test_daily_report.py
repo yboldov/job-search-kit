@@ -28,9 +28,9 @@ class DescribeTests(unittest.TestCase):
         self.assertTrue(text.endswith("Fluent German is a must."))
 
     def test_key_of(self):
-        self.assertEqual(dj.key_of("4498258373")[0], "li-4498258373")
-        self.assertEqual(dj.key_of("https://www.linkedin.com/jobs/view/head-of-product-at-x-4498258373/?trk=1"),
-                         ("li-4498258373", "https://www.linkedin.com/jobs/view/4498258373/"))
+        self.assertEqual(dj.key_of("1234567890")[0], "li-1234567890")
+        self.assertEqual(dj.key_of("https://www.linkedin.com/jobs/view/head-of-product-at-x-1234567890/?trk=1"),
+                         ("li-1234567890", "https://www.linkedin.com/jobs/view/1234567890/"))
 
     def run_describe(self, fetcher, items, max_chars=5000):
         with tempfile.TemporaryDirectory() as tmp:
