@@ -8,7 +8,7 @@
 2. [docs/server-setup.md](docs/server-setup.md) — как это работает и как повторить у себя.
 3. [docs/daily-run-prompt.md](docs/daily-run-prompt.md) — текст ежедневной задачи.
 
-Текущая версия: 2.2, что изменилось — в [CHANGELOG.md](CHANGELOG.md).
+Текущая версия: 2.3, что изменилось — в [CHANGELOG.md](CHANGELOG.md).
 
 Посмотреть сайт на примерах: `python3 web/server.py`, затем http://127.0.0.1:8787. Нужен только Python 3.
 
@@ -20,7 +20,7 @@
 - [data/rules.md](data/rules.md) — правила поиска: кандидат, роли, география (приоритетные места дают небольшую добавку к баллу), оценка, учёт отказов, формат отчёта. Меняется на сайте.
 - `data/search.json` — списки должностей и приоритетных мест (порядок мест = приоритет), переключатель «Весь мир», выключенные источники, пожелания агенту и Telegram-каналы. Меняется на сайте.
 - `data/companies.json` — список компаний для проверки (обязательные с `must_check: true` + `check_scope`, а также регулярный пул).
-- `data/jobs.json` — база найденных вакансий (дедуплицируется по URL и паре `company + title`; пользовательские поля `status` / `status_changed` не перезаписываются). Необязательные поля: `assessment` (балл 0–100, совет, плюсы/минусы/красные флаги), `reject_reasons` + `reject_text` (причины отказа с сайта), `closed` (дата закрытия вакансии), `follow_up` + `follow_up_auto` (срок «напомнить»: ставится сам на +7 дней при «Отклик», `follow_up_auto: false` если задан руками).
+- `data/jobs.json` — база найденных вакансий (дедуплицируется по URL и паре `company + title`; пользовательские поля `status` / `status_changed` не перезаписываются). Необязательные поля: `assessment` (балл 0–100, совет, плюсы/минусы/красные флаги), `reject_reasons` + `reject_text` (причины отказа с сайта), `closed` (дата закрытия вакансии), `follow_up` + `follow_up_auto` (срок «напомнить»: ставится только руками; старые автосроки с `follow_up_auto: true` сайт не показывает и снимает при смене статуса).
 - `data/where_to_look.json` — сайты для ручного просмотра («Поиск» → «Читаю сам»); поле `checked` — дата последней отметки «Смотрел», хранится на сервере.
 - `data/runs.json` — журнал ежедневных запусков.
 - `data/source-health.json` и `data/search-history/` появляются при работе: здоровье источников и прошлые версии настроек.
@@ -35,7 +35,7 @@
 - **План квоты SerpApi:** `scripts/serpapi_plan.py` — Google Jobs там, где у него есть данные, поиск по доскам вакансий и разведка досок компаний; в день не больше настройки и остатка квоты.
 - **Дубли по смыслу (по желанию):** `scripts/semantic.py` — помечает вакансию той же компании с почти таким же названием через локальную модель эмбеддингов; включается переменной `JOB_SEARCH_EMBED_URL`.
 - **Telegram-каналы (по желанию):** `scripts/fetch_telegram.py` — открытые каналы через веб-страницу, без входа.
-- **Дедупликация и окно дат:** `python3 scripts/tracker.py` (`window`, `dedupe`, `add-jobs`, `add-companies`, `record-run`, `assess`, `rejections`, `closed`, `search-notes`).
+- **Дедупликация и окно дат:** `python3 scripts/tracker.py` (`window`, `dedupe`, `add-jobs`, `add-companies`, `record-run`, `assess`, `rejections`, `closed`, `search-notes`, `set-status <doc_id> <статус>` — сменить статус вакансии без сайта, по тем же правилам, что сайт).
 - **Закрытые вакансии:** `python3 scripts/check_closed.py` — раз в запуск проверяет, открыты ли сохранённые вакансии (две проверки «закрыта» в разные дни подряд — тогда вакансия уходит во вкладку «Архив»).
 - **Сайты компаний:** `python3 scripts/detect_ats.py` находит у компании систему найма (Greenhouse, Lever, Ashby, Workable, SmartRecruiters, Recruitee, Personio) и имя её публичной доски вакансий, сверяя название компании, и пишет `ats` / `ats_slug` / `ats_checked` в `data/companies.json`. `python3 scripts/fetch_company_ats.py --since ГГГГ-ММ-ДД` читает эти доски у всех обычных компаний (обязательные остаются в `fetch_mandatory_ats.py`). Общий код: `scripts/ats_common.py`. Jobicy и Remotive читает `fetch_aggregators.py`. `skip_ats: true` у компании — больше не проверять; `ats_manual: true` — систему указали вручную.
 - **Модель:** подойдёт любой ИИ-агент, который умеет по расписанию запускать команды и читать файлы.

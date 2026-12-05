@@ -3,3 +3,4 @@ web/__pycache__/
 web/server.log
 __pycache__/
 data/search-history/
+data/prefilter-log.jsonl

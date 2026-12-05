@@ -35,7 +35,9 @@ class CollectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             health, cand = Path(tmp) / "health.json", Path(tmp) / "cand.json"
             with mock.patch.object(rs, "COLLECTORS", collectors), mock.patch.object(rs, "HEALTH_PATH", health), \
-                    mock.patch.object(rs, "CANDIDATES_PATH", cand), mock.patch.object(rs, "MIN_SECONDS", 0.5):
+                    mock.patch.object(rs, "CANDIDATES_PATH", cand), mock.patch.object(rs, "MIN_SECONDS", 0.5), \
+                    mock.patch.object(rs.daily_report, "STATE_PATH", Path(tmp) / "state.json"), \
+                    mock.patch.object(rs.daily_report, "PREFILTER_LOG", Path(tmp) / "prefilter.jsonl"):
                 out = rs.collect(None, budget)
             return out, json.loads(cand.read_text()), json.loads(health.read_text())
 

@@ -14,10 +14,21 @@ Subcommands (all print compact JSON / lines; none of them needs a model):
       duration of each collector.
   show --page N
       Prints another page of the saved candidate list (no new requests).
+  describe URL_OR_ID [...]   (or --stdin with a JSON list)
+      Full description text of shortlisted jobs (scripts/describe_jobs.py): LinkedIn jobs-guest API with
+      backoff on HTTP 429, up to 5000 characters printed per job, status ok / truncated / fetch_failed.
+  record [--web-queries N --web-results M --web-failed]
+      Writes today's data/runs.json entry from the collect summary and data/jobs.json (new_jobs,
+      must_checked, sources_checked / failed incl. the web search). Run it after add-jobs, before finish.
   finish
       After the agent has saved jobs and companies: detect_ats.py (new companies only),
       check_closed.py, build_tracker.py, then `git add` + `git commit` of the data files.
-      Never pulls or pushes (publishing the commits is set up separately).
+      Never pulls or pushes (publishing the commits is set up separately). Also prints `notification`:
+      the fixed lines of the final message (scripts/daily_report.py).
+  prefilter-report [--days 7]
+      Shadow mode of the title pre-filter: what the script would have rejected vs what the agent saved.
+
+`collect` and `finish` hold a lock: a second one started while one runs exits at once with an error.
 
 Source health file (data/source-health.json) is read by the site's «Поиск» section.
 Stdlib only. Usage: python3 scripts/run_sources.py collect
@@ -27,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import fcntl
 import json
 import os
 import re
@@ -42,6 +54,9 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
+import daily_report  # noqa: E402
+import deadline  # noqa: E402
+import describe_jobs  # noqa: E402
 import search_config  # noqa: E402
 import serpapi_plan  # noqa: E402
 import tracker  # noqa: E402
@@ -49,6 +64,7 @@ import tracker  # noqa: E402
 REPO_ROOT = tracker.REPO_ROOT
 HEALTH_PATH = tracker.DATA_DIR / "source-health.json"
 CANDIDATES_PATH = Path(tempfile.gettempdir()) / "job-search-candidates.json"
+LOCK_PATH = Path(tempfile.gettempdir()) / "job-search-run.lock"
 PAGE_SIZE = 50
 ALERT_AFTER = 3  # consecutive failed runs before a Telegram line
 REMIND_EVERY = 7  # then a reminder once a week
@@ -460,7 +476,7 @@ def collect(since_arg: str | None, budget: float = COLLECT_BUDGET) -> dict[str, 
     info["seconds"]["total"] = round(time.monotonic() - started, 1)
     info["found"] = {c["id"]: len(results[c["id"]]) for c in COLLECTORS if c["id"] in results}
 
-    return {
+    summary = {
         "window": {"since": since, "today": today, "seconds": seconds},
         "sources_checked": health.checked,
         "sources_failed": health.failed,
@@ -470,7 +486,17 @@ def collect(since_arg: str | None, budget: float = COLLECT_BUDGET) -> dict[str, 
         "candidates_total": total,
         "candidates_new": len(fresh),
         "pages": max(1, -(-len(fresh) // PAGE_SIZE)),
+        "files": {"candidates": str(CANDIDATES_PATH), "descriptions_dir": str(describe_jobs.OUT_DIR)},
     }
+    try:  # extras never fail the collect itself
+        daily_report.save_collect(summary, fresh)
+    except Exception as exc:  # noqa: BLE001
+        summary["state_error"] = str(exc)[:200]
+    try:
+        daily_report.prefilter_log(fresh, today)
+    except Exception:  # noqa: BLE001  shadow log only
+        pass
+    return summary
 
 
 def page_lines(page: int) -> str:
@@ -503,7 +529,30 @@ def finish() -> dict[str, Any]:
         out["commit"] = f"git add failed: {se[-200:]}"
     cc = out.get("check_closed", {})
     out["telegram_hint"] = {"closed": cc.get("marked_closed"), "detect_ats_errors": out.get("detect_ats", {}).get("errors", [])}
+    try:
+        out["notification"] = daily_report.notification(daily_report.load_state(), out)
+    except Exception as exc:  # noqa: BLE001  the agent then writes the lines itself, as before
+        out["notification"] = {"error": str(exc)[:200]}
     return out
+
+
+class RunLock:
+    """One collect or finish at a time: a second one exits at once instead of writing the same files."""
+
+    def __enter__(self) -> "RunLock":
+        self.fh = LOCK_PATH.open("w")
+        try:
+            fcntl.flock(self.fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            self.fh.close()
+            print(json.dumps({"error": "another collect/finish of the daily run is still running: wait for its result, "
+                                       "do not start it again"}, ensure_ascii=False))
+            sys.exit(3)
+        return self
+
+    def __exit__(self, *exc: Any) -> None:
+        fcntl.flock(self.fh, fcntl.LOCK_UN)
+        self.fh.close()
 
 
 def main() -> None:
@@ -515,15 +564,40 @@ def main() -> None:
     ps = sub.add_parser("show")
     ps.add_argument("--page", type=int, default=1)
     sub.add_parser("finish")
+    pd = sub.add_parser("describe")
+    pd.add_argument("items", nargs="*")
+    pd.add_argument("--stdin", action="store_true")
+    pd.add_argument("--max-chars", type=int, default=describe_jobs.MAX_CHARS)
+    pd.add_argument("--budget", type=float, default=420)
+    pr = sub.add_parser("record")
+    pr.add_argument("--web-queries", type=int, default=0)
+    pr.add_argument("--web-results", type=int, default=0)
+    pr.add_argument("--web-failed", action="store_true")
+    pp = sub.add_parser("prefilter-report")
+    pp.add_argument("--days", type=int, default=7)
     args = ap.parse_args()
 
     if args.cmd == "collect":
-        print(json.dumps(collect(args.since, args.budget), ensure_ascii=False, indent=2))
+        with RunLock():
+            print(json.dumps(collect(args.since, args.budget), ensure_ascii=False, indent=2))
         print(page_lines(1))
     elif args.cmd == "show":
         print(page_lines(args.page))
+    elif args.cmd == "describe":
+        deadline.start(args.budget)
+        items = list(args.items) + (describe_jobs.read_stdin_items() if args.stdin else [])
+        rows = describe_jobs.describe(items, args.max_chars)
+        summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("ok", "truncated", "fetch_failed")}
+        print(json.dumps({"summary": summary, "descriptions_dir": str(describe_jobs.OUT_DIR), "jobs": rows},
+                         ensure_ascii=False, indent=1))
+    elif args.cmd == "record":
+        web = {"queries": args.web_queries, "results": args.web_results, "failed": args.web_failed}
+        print(json.dumps(daily_report.record(web), ensure_ascii=False, indent=2))
+    elif args.cmd == "prefilter-report":
+        print(json.dumps(daily_report.prefilter_report(args.days), ensure_ascii=False, indent=2))
     else:
-        print(json.dumps(finish(), ensure_ascii=False, indent=2))
+        with RunLock():
+            print(json.dumps(finish(), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
