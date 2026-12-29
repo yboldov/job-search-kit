@@ -51,6 +51,7 @@ NOTE_RE = re.compile(r"^/api/jobs/([^/]+)/note$")
 REASON_RE = re.compile(r"^/api/jobs/([^/]+)/reject-reason$")
 FOLLOWUP_RE = re.compile(r"^/api/jobs/([^/]+)/follow-up$")
 SEARCH_RE = re.compile(r"^/api/search/(save|rules|restore|companies|query)$")
+APPLICATION_RE = re.compile(r"^/api/jobs/([^/]+)/application$")
 LETTER_RE = re.compile(r"^/api/jobs/([^/]+)/letter$")
 LETTER_SAVE_RE = re.compile(r"^/api/jobs/([^/]+)/letter/save$")
 LETTER_POLL_RE = re.compile(r"^/api/letter/([a-f0-9]{16,32})$")
@@ -495,6 +496,15 @@ class TrackerHandler(BaseHTTPRequestHandler):
             self._handle_follow_up(unquote(followup_match.group(1)))
             return
 
+        if path == "/api/jobs":
+            self._handle_add_job()
+            return
+
+        application_match = APPLICATION_RE.match(path)
+        if application_match:
+            self._handle_application(unquote(application_match.group(1)))
+            return
+
         letter_match = LETTER_RE.match(path)
         if letter_match:
             self._handle_letter_request(unquote(letter_match.group(1)))
@@ -688,6 +698,44 @@ class TrackerHandler(BaseHTTPRequestHandler):
 
         maybe_auto_commit(f"Update follow-up date: {doc_id}")
         self._send_json(HTTPStatus.OK, updated_job)
+
+    def _handle_application(self, doc_id: str) -> None:
+        """Stage, channel, resume and interview time of an applied job."""
+        try:
+            body = self._read_json_body()
+            with DATA_LOCK:
+                jobs = read_json_list(JOBS_PATH)
+                job = next((j for j in jobs if j.get("doc_id") == doc_id), None)
+                if job is None:
+                    self._send_error_json(HTTPStatus.NOT_FOUND, f"Job '{doc_id}' not found")
+                    return
+                tracker.update_application(job, body, utc_now_iso())
+                atomic_write_json(JOBS_PATH, jobs)
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        except Exception as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save: {exc}")
+            return
+        maybe_auto_commit(f"Update application: {doc_id}")
+        self._send_json(HTTPStatus.OK, job)
+
+    def _handle_add_job(self) -> None:
+        try:
+            body = self._read_json_body()
+            with DATA_LOCK:
+                jobs = read_json_list(JOBS_PATH)
+                job = tracker.new_manual_job(body, jobs, utc_now_iso())
+                jobs.append(job)
+                atomic_write_json(JOBS_PATH, jobs)
+        except ValueError as exc:
+            self._send_error_json(HTTPStatus.BAD_REQUEST, str(exc))
+            return
+        except Exception as exc:
+            self._send_error_json(HTTPStatus.INTERNAL_SERVER_ERROR, f"Failed to save: {exc}")
+            return
+        maybe_auto_commit(f"Add job by hand: {job['doc_id']}")
+        self._send_json(HTTPStatus.CREATED, job)
 
     def _handle_letter_request(self, doc_id: str) -> None:
         try:

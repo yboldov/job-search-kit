@@ -586,10 +586,8 @@ def main() -> None:
     elif args.cmd == "describe":
         deadline.start(args.budget)
         items = list(args.items) + (describe_jobs.read_stdin_items() if args.stdin else [])
-        rows = describe_jobs.describe(items, args.max_chars)
-        summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("ok", "truncated", "fetch_failed")}
-        print(json.dumps({"summary": summary, "descriptions_dir": str(describe_jobs.OUT_DIR), "jobs": rows},
-                         ensure_ascii=False, indent=1))
+        report = describe_jobs.report(describe_jobs.describe(items, args.max_chars))
+        print(json.dumps(report, ensure_ascii=False, indent=1))
     elif args.cmd == "record":
         web = {"queries": args.web_queries, "results": args.web_results, "failed": args.web_failed}
         print(json.dumps(daily_report.record(web), ensure_ascii=False, indent=2))

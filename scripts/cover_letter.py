@@ -39,7 +39,8 @@ RESUME_FILES = {
 }
 ROLE_TAG = {"cpo": "LEAD", "head_product": "LEAD", "product_director": "LEAD",
             "group_pm": "PM", "senior_pm": "PM"}
-RESUME_TAG_RE = re.compile(r"Резюме:\s*[«\"]?([A-Za-zА-Яа-я]+)[»\"]?")
+# «Резюме: «Lead».», «Резюме PM» (same rule as extractResumeTag on the site)
+RESUME_TAG_RE = re.compile(r"Резюме:?\s*[«\"]?([A-Za-zА-Яа-я]+)[»\"]?")
 
 
 def clean_options(raw: dict[str, Any]) -> dict[str, str]:

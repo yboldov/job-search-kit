@@ -28,6 +28,7 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(cl.resume_tag({"note": "Резюме: LEAD. text", "role": "senior_pm"}), "LEAD")
         self.assertEqual(cl.resume_tag({"note": "no tag", "role": "group_pm"}), "PM")
         self.assertEqual(cl.resume_tag({"note": "Резюме: «pm»."}), "PM")
+        self.assertEqual(cl.resume_tag({"note": "Резюме Lead.", "role": "senior_pm"}), "LEAD")
         self.assertTrue(cl.resume_file({"role": "cpo"}).endswith("lead.pdf"))
 
     def test_strip_contacts(self):

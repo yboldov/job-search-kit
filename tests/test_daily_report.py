@@ -54,9 +54,13 @@ class DescribeTests(unittest.TestCase):
         rows, files = self.run_describe(fetcher, ["1", "2", "3", "2"], max_chars=5000)
         by = {r["url"].split("/")[-2]: r for r in rows}
         self.assertEqual(len(rows), 3)  # the same job twice is fetched once
+        self.assertEqual(files["li-2.state"], "closed")
+        self.assertNotIn("li-3.state", files)  # unknown: add-jobs asks again
         self.assertEqual(by["1"]["status"], "truncated")
         self.assertEqual(len(by["1"]["text"]), 5000)
-        self.assertEqual(len(files["li-1.txt"].strip()), 6000)  # the file keeps the whole text
+        head, text = files["li-1.txt"].strip().split("\n", 1)
+        self.assertEqual(len(text), 6000)  # the file keeps the whole text
+        self.assertEqual(head, "[open or unknown] [posted: unknown]")
         self.assertEqual(by["2"]["status"], "ok")  # second try after the others worked
         self.assertTrue(by["2"]["closed"])
         self.assertEqual(by["3"]["status"], "fetch_failed")
@@ -194,6 +198,16 @@ class ReportTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             dr.record({"queries": 0})
 
+    def test_linkedin_counted_by_link(self):
+        self.assertTrue(dr.is_linkedin({"source": "веб-поиск", "url": "https://de.linkedin.com/jobs/view/1/"}))
+        self.assertTrue(dr.is_linkedin({"source": "LinkedIn (алерты)", "url": ""}))
+        self.assertFalse(dr.is_linkedin({"source": "веб-поиск", "url": "https://notlinkedin.com/x"}))
+        self.assertFalse(dr.is_linkedin({"source": "Jobicy", "url": "https://jobicy.com/j/1"}))
+        self.set_jobs([job(doc_id="w", source="веб-поиск", url="https://www.linkedin.com/jobs/view/9/"),
+                       job(doc_id="x", source="Jobicy", url="https://jobicy.com/j/1")])
+        dr.save_collect(COLLECT, [])
+        self.assertIn("из них с LinkedIn 1,", dr.notification(dr.load_state(), {})["lines"][0])
+
     def test_mandatory_company_by_name(self):
         names = ["globex", "meta", "hooli labs"]
         self.assertTrue(dr.is_must_company("Globex Blue GmbH", names))
@@ -223,6 +237,76 @@ class ReportTests(unittest.TestCase):
         rep = dr.prefilter_report(days=100000)
         self.assertEqual((rep["pass_saved"], rep["reject_saved"], rep["reject_not_saved"]), (1, 1, 2))
         self.assertEqual(rep["reject_but_saved"][0]["title"], "Junior Product Manager")
+
+
+CLOSED_BODY = ('<span class="posted-time-ago__text topcard">  5 months ago </span><p>No longer accepting applications</p>'
+               '<div class="show-more-less-html__markup">Head of Product role</div></section>')
+
+
+class ClosedJobTests(ReportTests.__bases__[0]):
+    setUp, tearDown, set_jobs = ReportTests.setUp, ReportTests.tearDown, ReportTests.set_jobs
+
+    def test_closed_page_and_age_shown_first(self):
+        with mock.patch.object(dj, "fetch", lambda url, timeout=20: (200, CLOSED_BODY)):
+            with tempfile.TemporaryDirectory() as tmp:
+                rows = dj.describe(["1234567890"], out_dir=Path(tmp), gap=0)
+                first = Path(rows[0]["file"]).read_text().splitlines()[0]
+                self.assertEqual(dj.open_state("https://de.linkedin.com/jobs/view/head-of-product-1234567890",
+                                               out_dir=Path(tmp)), "closed")
+        self.assertEqual(first, "[CLOSED: no longer accepting applications] [posted: 5 months ago]")
+        rep = dj.report(rows)
+        self.assertEqual(list(rep)[0], "summary")
+        self.assertEqual(rep["summary"]["closed"], 1)
+        self.assertIn("| CLOSED | 5 months ago |", rep["summary"]["overview"][0])
+
+    def test_429_is_unverified_and_other_sites_are_not_checked(self):
+        with mock.patch.object(dj, "fetch", lambda url, timeout=20: (429, "")), mock.patch.object(dj, "BACKOFFS", []):
+            self.assertEqual(dj.open_state("https://www.linkedin.com/jobs/view/1/", out_dir=Path("/nonexistent")), "unverified")
+        self.assertEqual(dj.open_state("https://jobs.smartrecruiters.com/x/1"), "")
+
+    def test_describe_result_is_reused_and_quoted_phrase_is_not_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "li-7.state").write_text("closed")
+            self.assertEqual(dj.open_state("https://www.linkedin.com/comm/jobs/view/7/", lambda u: self.fail("no request"),
+                                           Path(tmp)), "closed")
+        body = ('<div class="show-more-less-html__markup">We are No longer accepting applications by post.'
+                '</div><button class="show-more-less-html__button">more</button>')
+        with mock.patch.object(dj, "fetch", lambda url, timeout=20: (200, body)):
+            self.assertFalse(dj.fetch_one("https://www.linkedin.com/jobs/view/8/")["closed"])
+
+    def test_add_jobs_skips_closed_and_notes_unverified(self):
+        self.set_jobs([])
+        states = {"https://www.linkedin.com/jobs/view/1/": "closed", "https://www.linkedin.com/jobs/view/2/": "unverified"}
+
+        def state(url):
+            if url.endswith("/3/"):
+                raise OSError("boom")
+            return states.get(url, "open")
+
+        items = [{"title": f"Head of Product {n}", "company": f"Globex {n}", "country": "Германия", "role": "head_product", "source": "веб-поиск",
+                  "url": f"https://www.linkedin.com/jobs/view/{n}/", "note": "Роль. Резюме: «Lead»."} for n in (1, 2, 3, 4)]
+        with mock.patch.object(tracker.semantic, "find_similar", lambda *a, **k: None), \
+                mock.patch.object(tracker.semantic.Vectors, "warm", lambda *a, **k: None):
+            out = tracker.validate_and_add_jobs(items, state)
+        self.assertEqual([i["company"] for i in out["skipped_closed"]], ["Globex 1"])
+        self.assertEqual((out["added_count"], out["skipped_duplicates"]), (3, 0))
+        saved = {j["company"]: j["note"] for j in json.loads(self.jobs_path.read_text())}
+        self.assertNotIn("Globex 1", saved)
+        self.assertTrue(saved["Globex 2"].startswith("Не проверена") and saved["Globex 2"].endswith("«Lead»."))
+        self.assertTrue(saved["Globex 3"].startswith("Не проверена"))
+        self.assertEqual(saved["Globex 4"], "Роль. Резюме: «Lead».")
+
+    def test_notification_never_names_a_closed_job_as_best(self):
+        self.set_jobs([job(doc_id="a", company="Globex", assessment={"score": 86}, closed_suspect=TODAY),
+                       job(doc_id="b", company="Hooli", assessment={"score": 52})])
+        dr.save_collect(COLLECT, [])
+        dr.add_skipped_closed([{"title": "CPO", "company": "Initech", "url": "u"}])
+        lines = dr.notification(dr.load_state(), {})["lines"]
+        self.assertIn("Лучшая: Head of Product, Hooli (52).", lines[0])
+        self.assertIn("Возможно закрыты: Globex — Head of Product", lines)
+        self.assertIn("Закрытые не сохранены: 1 (Initech — CPO)", lines)
+        self.set_jobs([job(doc_id="a", closed=TODAY, assessment={"score": 86})])
+        self.assertIn("Лучшая: нет (все новые возможно закрыты).", dr.notification(dr.load_state(), {})["lines"][0])
 
 
 class LockTests(unittest.TestCase):

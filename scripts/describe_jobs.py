@@ -44,11 +44,13 @@ USER_AGENT = (
 )
 OUT_DIR = Path(tempfile.gettempdir()) / "job-search-desc"
 MAX_CHARS = 5000
+STATE_FRESH = 6 * 3600  # seconds a describe result says whether a job is open
 BACKOFFS = [5, 15, 30]  # seconds between attempts after HTTP 429
 GAP = 1.5  # seconds between two LinkedIn requests
-LINKEDIN_ID_RE = re.compile(r"linkedin\.com/jobs/(?:view/(?:[^/?#]*-)?|.*[?&]currentJobId=)(\d+)")
+LINKEDIN_ID_RE = re.compile(r"linkedin\.com/(?:comm/)?jobs/(?:view/(?:[^/?#]*-)?|.*[?&]currentJobId=)(\d+)")
 MARKUP_RE = re.compile(r'class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)(?:<button\b[^>]*show-more-less-html__button|</section>)', re.S)
 MARKUP_SHORT_RE = re.compile(r'class="[^"]*show-more-less-html__markup[^"]*"[^>]*>(.*?)</div>', re.S)
+AGE_RE = re.compile(r'posted-time-ago__text[^>]*>\s*([^<]+?)\s*<')
 JSONLD_RE = re.compile(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>', re.S | re.I)
 MAIN_RE = re.compile(r"(?is)<(main|article)\b[^>]*>(.*)</\1>")
 
@@ -130,18 +132,56 @@ def fetch_one(url: str, sleep: Any = deadline.sleep) -> dict[str, Any]:
             if status != 429 or attempt == len(BACKOFFS) or deadline.expired(BACKOFFS[attempt] + 5):
                 break
             sleep(BACKOFFS[attempt])
-        closed = "No longer accepting applications" in body
+        # outside the description only: a posting may quote the phrase itself
+        closed = "No longer accepting applications" in (MARKUP_RE.sub(" ", body) if MARKUP_RE.search(body) else body)
+        m_age = AGE_RE.search(body)
+        age = html.unescape(m_age.group(1)) if m_age else ""
         if status in (404, 410):  # the posting was removed
             return {"text": "", "closed": True, "error": f"HTTP {status}: вакансия снята"}
         if status != 200:
             return {"text": "", "closed": False, "error": f"HTTP {status}" if status else "нет ответа"}
         text = linkedin_text(body)
-        return {"text": text, "closed": closed, "error": "" if text else "пустое описание"}
+        return {"text": text, "closed": closed, "age": age, "error": "" if text else "пустое описание"}
     status, body = fetch(url)
     if status != 200:
         return {"text": "", "closed": False, "error": f"HTTP {status}" if status else "нет ответа"}
     text, sure = page_text(body)
     return {"text": text, "closed": False, "unsure": not sure, "error": "" if len(text) > 200 else "пустая страница"}
+
+
+_last_check = 0.0
+
+
+def open_state(url: str, fetcher: Any = None, out_dir: Path | None = None) -> str:
+    """For saving a job: "closed" | "open" | "unverified" (LinkedIn did not answer) | "" (not a LinkedIn job).
+    Uses what `describe` found in this run; otherwise one request, spaced like describe's."""
+    global _last_check
+    if not LINKEDIN_ID_RE.search(url or ""):
+        return ""
+    key, clean = key_of(url)
+    cached = (out_dir or OUT_DIR) / f"{key}.state"
+    try:
+        if time.time() - cached.stat().st_mtime < STATE_FRESH:
+            return cached.read_text(encoding="utf-8").strip()
+    except OSError:
+        pass
+    if deadline.expired(10):
+        return "unverified"
+    deadline.sleep(max(0.0, GAP - (time.monotonic() - _last_check)))
+    _last_check = time.monotonic()
+    r = (fetcher or fetch_one)(clean)
+    if r.get("closed"):
+        return "closed"
+    return "open" if r.get("text") else "unverified"
+
+
+def report(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """The printed result: a short summary first (every closed mark and age, one line per job), then the texts."""
+    summary: dict[str, Any] = {s: sum(1 for r in rows if r["status"] == s) for s in ("ok", "truncated", "fetch_failed")}
+    summary["closed"] = sum(1 for r in rows if r.get("closed"))
+    summary["overview"] = [" | ".join([r["url"], "CLOSED" if r.get("closed") else "-", r.get("age") or "age unknown",
+                                       r["status"]]) for r in rows]
+    return {"summary": summary, "descriptions_dir": str(OUT_DIR), "jobs": rows}
 
 
 def describe(items: list[str], max_chars: int = MAX_CHARS, out_dir: Path = OUT_DIR,
@@ -179,12 +219,21 @@ def describe(items: list[str], max_chars: int = MAX_CHARS, out_dir: Path = OUT_D
         r = seen[key]
         text = r.pop("text", "")
         path = out_dir / f"{key}.txt"
+        if key.startswith("li-"):  # add-jobs reuses it instead of asking LinkedIn again
+            state_file = out_dir / f"{key}.state"
+            if r.get("closed") or text:
+                state_file.write_text("closed" if r.get("closed") else "open", encoding="utf-8")
+            else:
+                state_file.unlink(missing_ok=True)
         if text:
-            path.write_text(text + "\n", encoding="utf-8")
+            mark = "CLOSED: no longer accepting applications" if r.get("closed") else "open or unknown"
+            path.write_text(f"[{mark}] [posted: {r.get('age') or 'unknown'}]\n{text}\n", encoding="utf-8")
         status = "fetch_failed" if not text else ("truncated" if len(text) > max_chars else "ok")
         row = {"url": r["url"], "status": status, "chars": len(text)}
         if r.get("closed"):
             row["closed"] = True
+        if r.get("age"):
+            row["age"] = r["age"]
         if text and r.get("unsure"):
             row["unverified"] = True  # whole page text: menus may hide or replace the description
         if status == "fetch_failed":
@@ -210,9 +259,7 @@ def main() -> None:
     args = ap.parse_args()
     items = list(args.items) + (read_stdin_items() if args.stdin else [])
     deadline.start(args.budget)
-    rows = describe(items, args.max_chars)
-    summary = {s: sum(1 for r in rows if r["status"] == s) for s in ("ok", "truncated", "fetch_failed")}
-    print(json.dumps({"summary": summary, "descriptions_dir": str(OUT_DIR), "jobs": rows}, ensure_ascii=False, indent=1))
+    print(json.dumps(report(describe(items, args.max_chars)), ensure_ascii=False, indent=1))
 
 
 if __name__ == "__main__":

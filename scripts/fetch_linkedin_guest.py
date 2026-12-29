@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Fetch recent LinkedIn job postings via public jobs-guest endpoint.
 
-Reads `limits.linkedin_pages` pages of every search (data/search.json).
+Reads up to `limits.linkedin_pages` pages of every search (data/search.json); the next page only after a full one.
 
 Usage: python3 scripts/fetch_linkedin_guest.py --seconds 345600
 """
@@ -28,7 +28,7 @@ USER_AGENT = (
 
 # Searches come from data/search.json (edited on the site); search_config falls back to built-in defaults.
 QUERIES: list[tuple[str, str]] = search_config.enabled_searches()
-PAGE_STEP = 25  # `start` offset of the next result page
+PAGE_STEP = 10  # cards on one page of the guest search (checked 2026-12-23), so also the `start` step
 
 # US state codes and "US"/"USA" count only while "united states" is excluded.
 # "DE" (Delaware) is left out on purpose: job boards write "Berlin, DE" for Germany.
@@ -139,29 +139,33 @@ def main() -> None:
     errors: list[str] = []
     page_errors: list[str] = []  # page 2 and later: the search itself worked
     skipped = 0
-    for idx, (kw, loc) in enumerate(QUERIES):
-        if idx > 0:
-            deadline.sleep(1.2)
-        if deadline.expired():
-            skipped = len(QUERIES) - idx
-            break
-        for page in range(pages):
-            if page:
+    first = True
+    todo = list(QUERIES)
+    # Page 1 of every search first, then page 2 of those whose page 1 was full, and so on: a time limit or
+    # HTTP 429 costs the extra pages, never a whole search, and small places cost no extra requests.
+    for page in range(pages):
+        full: list[tuple[str, str]] = []
+        for idx, (kw, loc) in enumerate(todo):
+            if not first:
                 deadline.sleep(1.2)
-                if deadline.expired():
-                    break
+            if deadline.expired():
+                if page == 0:
+                    skipped = len(todo) - idx
+                break
+            first = False
             try:
                 raw = fetch_page(kw, loc, args.seconds, PAGE_STEP * page)
-                if "<li>" not in raw:  # no cards: there are no further pages
-                    break
-                for item in parse_cards(raw, loc):
-                    all_jobs.setdefault(item["url"], item)
             except Exception as exc:
                 if page:
                     page_errors.append(f"{loc} ({kw[:24]}), страница {page + 1}: {exc}")
                 else:
                     errors.append(f"{loc} ({kw[:24]}): {exc}")
-                break
+                continue
+            for item in parse_cards(raw, loc):
+                all_jobs.setdefault(item["url"], item)
+            if raw.count("<li>") >= PAGE_STEP:
+                full.append((kw, loc))
+        todo = full
 
     print(
         json.dumps(

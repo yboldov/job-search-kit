@@ -15,7 +15,7 @@
     "status": "new",
     "note": "Выдуманная вакансия для примера, удалите перед работой. Резюме: «Lead».",
     "assessment": {
-      "score": 78,
+      "score": 82,
       "verdict": "apply",
       "summary": "Пример разбора: роль и отрасль подходят.",
       "strengths": [
@@ -58,6 +58,49 @@
       "red_flags": [
         "Нужен местный язык"
       ]
+    }
+  },
+  {
+    "doc_id": "example-product-director",
+    "title": "Product Director (пример)",
+    "company": "Example Pay",
+    "role": "product_director",
+    "country": "Испания",
+    "location": "Мадрид",
+    "format": "гибрид",
+    "industry": "Финтех",
+    "found": "2026-01-15",
+    "posted": "2026-01-13",
+    "source": "пример",
+    "url": "https://example.com/jobs/3",
+    "status": "applied",
+    "status_changed": "2026-01-16T10:00:00Z",
+    "stage": "replied",
+    "stage_changed": "2026-01-20T10:00:00Z",
+    "stage_log": [
+      {
+        "stage": "sent",
+        "at": "2026-01-16T10:00:00Z",
+        "by": "site"
+      },
+      {
+        "stage": "replied",
+        "at": "2026-01-20T10:00:00Z",
+        "by": "site"
+      }
+    ],
+    "channel": "applied",
+    "resume_sent": "LEAD",
+    "note": "Выдуманная вакансия для примера отклика, удалите перед работой. Резюме: «Lead».",
+    "assessment": {
+      "score": 84,
+      "verdict": "apply",
+      "summary": "Пример отклика, на который ответили.",
+      "strengths": [
+        "Совпадает уровень роли"
+      ],
+      "gaps": [],
+      "red_flags": []
     }
   }
 ]

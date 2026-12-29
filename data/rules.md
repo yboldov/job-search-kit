@@ -25,8 +25,13 @@ Exclude:
 Company size is not a filter: take it into account in the assessment.
 
 ## Geography (anywhere; priority places get a small bonus)
-- The role decides, not the country. A job anywhere in the world passes if it passes every other rule here (roles, exclusions, language, remote eligibility). Skip remote jobs restricted to one other country, and jobs that state they offer no visa or work-permit sponsorship when the candidate needs it.
+- The role decides, not the country. A job anywhere in the world passes if it passes every other rule here (roles, exclusions, language, remote eligibility). Skip remote jobs restricted to one other country.
 - **Priority places** are the enabled `places` in `data/search.json` (the «Приоритетные места» list on the site, in order; in the example Germany first, then the Netherlands, Spain and Portugal). A job in or workable from a priority place gets a small bonus in `score` (see Assessment). No other effect: no penalty for other countries, no note about «outside main geographies».
+- **Right to work.** TEMPLATE: the candidate may work without a visa in <countries>. In any other country the employer's visa support is needed:
+  - the posting says there is no visa sponsorship, or that the candidate must already have the right to work there → do not add it (mandatory companies too);
+  - an office, hybrid or relocation job that says nothing about visas → add it with the red flag «визовая поддержка не указана»;
+  - sponsorship or relocation support is offered → name it in `strengths`;
+  - remote work open to any country, or through a contractor agreement → this rule does not apply.
 - **Excluded locations: the United States — never add** (office, hybrid, relocation or US-only remote). This applies to mandatory companies too, whatever their `check_scope` says. Keep the list in step with `EXCLUDED_LOCATIONS` in `scripts/fetch_linkedin_guest.py`.
 
 Exception: mandatory companies follow their `check_scope` (PROMPT.md source 0), which can narrow or widen geography. Ignore salary.
@@ -38,7 +43,7 @@ Exception: mandatory companies follow their `check_scope` (PROMPT.md source 0), 
 ## Assessment (for every new job)
 While you read the description, fill `assessment` (all text in Russian) against «Who the candidate is»:
 - `score` 0–100 by four parts, 25 each: role and seniority fit; industry (software, fintech, consumer apps best); work format, language and eligibility requirements; company size and team. The country itself is not scored. Then add a bonus for a priority place (Geography): +5 for the first place in the list, +3 for the others (maximum 100). Mention the bonus in `summary` only if it changes the verdict.
-- `verdict`: `apply` at score ≥ 70, `caution` at 45–69, `skip` below 45.
+- `verdict`: `apply` at score ≥ 80, `caution` at 50–79, `skip` below 50 (the script sets it from the score).
 - `summary`: one line, why this score. `strengths` 1–4 (what matches), `gaps` 0–4 (what is missing), `red_flags` 0–3 (things that can sink the application: required local language, no visa sponsorship, US working hours, project management in disguise, agency gig, description not opened).
 - If the description did not open, set the score from the title only, cap it at 60 and put «описание не открылось» in `red_flags`.
 - No web addresses in `summary`, `strengths`, `gaps`, `red_flags` or `note`: the card already links to the vacancy.
@@ -46,8 +51,9 @@ While you read the description, fill `assessment` (all text in Russian) against 
 
 ## Learning from rejections
 Before screening run `python3 scripts/tracker.py rejections`. It prints how many jobs were rejected per reason and the 15 latest ones with the reason (the user's codes `local_language`, `company_too_big`, `wrong_role`, `wrong_country`, `wrong_industry`, `closed`, `other`, or old free-text notes).
-- A candidate that looks like a rejected one (same reason: e.g. the same kind of company, role or language demand) is still added, never dropped silently. Lower its score by 15–30, set `verdict: "skip"` if the score falls below 45, and name the connection in `summary` in words, e.g. «как отклонённая <компания>: нужен нидерландский» (a company name, never a web address).
+- A candidate that looks like a rejected one (same reason: e.g. the same kind of company, role or language demand) is still added, never dropped silently. Lower its score by 15–30 and name the connection in `summary` in words, e.g. «как отклонённая <компания>: нужен нидерландский» (a company name, never a web address).
 - Hard rules in this file (roles, language, excluded locations, industries) stay hard: those jobs are not added at all.
+- The same command prints what the user applied to and which employers answered. A candidate close to those (role, industry, kind of company) may get up to +10, more readily when the employer answered; name the connection in `summary`. This never outweighs a hard rule.
 - Never edit the user's marks or notes because of this.
 
 ## Final notification (Russian)
