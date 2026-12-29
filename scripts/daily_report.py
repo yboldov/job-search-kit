@@ -18,6 +18,7 @@ import tempfile
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import search_config
 import tracker
@@ -71,6 +72,15 @@ def save_collect(summary: dict[str, Any], candidates: list[dict[str, Any]]) -> N
     save_state({"today": summary["window"]["today"], "collect": summary, "company_site_candidates": from_sites})
 
 
+def add_skipped_closed(items: list[dict[str, str]]) -> None:
+    """Jobs add-jobs did not save because they are closed: remembered for the Telegram message."""
+    state = load_state()
+    if items and state:
+        known = state.setdefault("skipped_closed", [])
+        known += [i for i in items if i not in known]
+        save_state(state)
+
+
 # ---------- run record ----------
 
 def mandatory_checked(info: dict[str, Any]) -> list[str]:
@@ -82,7 +92,7 @@ def mandatory_unchecked(info: dict[str, Any]) -> list[str]:
 
 
 def todays_jobs(today: str) -> list[dict[str, Any]]:
-    return [j for j in tracker.load_json(tracker.JOBS_PATH) if str(j.get("found", "")) == today]
+    return [j for j in tracker.load_json(tracker.JOBS_PATH) if str(j.get("found", "")) == today and j.get("source") != tracker.MANUAL_SOURCE]
 
 
 def rules_changed() -> bool | None:
@@ -140,6 +150,12 @@ def group_of(job: dict[str, Any]) -> str:
     return GROUP_OTHER
 
 
+def is_linkedin(job: dict[str, Any]) -> bool:
+    """A LinkedIn job by its link (web-search jobs carry the source «веб-поиск»), or by the source name."""
+    host = urlparse(str(job.get("url") or "")).hostname or ""
+    return host == "linkedin.com" or host.endswith(".linkedin.com") or "linkedin" in str(job.get("source", "")).lower()
+
+
 def _words(text: Any) -> list[str]:
     return re.findall(r"\w+", str(text or "").lower().replace("ё", "е"))
 
@@ -174,14 +190,17 @@ def notification(state: dict[str, Any], finish_out: dict[str, Any]) -> dict[str,
         parts = [f"{g} {counts[g]}" for g in GROUP_ORDER]
         if counts[GROUP_OTHER]:
             parts.append(f"{GROUP_OTHER} {counts[GROUP_OTHER]}")
-        li = sum(1 for j in jobs if "linkedin" in str(j.get("source", "")).lower())
+        li = sum(1 for j in jobs if is_linkedin(j))
         must_names = [str(n) for c in tracker.load_json(tracker.COMPANIES_PATH) if c.get("must_check") and c.get("name")
                       for n in [re.sub(r"\([^()]*\)", " ", str(c["name"])), *(c.get("aliases") or [])]]
         must = sum(1 for j in jobs if str(j.get("note", "")).startswith("★") or is_must_company(j.get("company"), must_names))
-        best = max(jobs, key=_score)
-        best_txt = f"{best.get('title', '')}, {best.get('company', '')}"
-        if _score(best) >= 0:
-            best_txt += f" ({int(_score(best))})"
+        alive = [j for j in jobs if not (j.get("closed") or j.get("closed_suspect"))]  # never a possibly closed one
+        best_txt = "нет (все новые возможно закрыты)"
+        if alive:
+            best = max(alive, key=_score)
+            best_txt = f"{best.get('title', '')}, {best.get('company', '')}"
+            if _score(best) >= 0:
+                best_txt += f" ({int(_score(best))})"
         lines.append(f"Вакансии: {len(jobs)} новых — " + ", ".join(parts)
                      + f" (из них с LinkedIn {li}, из обязательных компаний {must}). Лучшая: {best_txt}.")
     else:
@@ -191,6 +210,13 @@ def notification(state: dict[str, Any], finish_out: dict[str, Any]) -> dict[str,
                                     ("публичный поиск", "linkedin_guest" in info)) if ok]
         lines.append(f"Сегодня новых вакансий не нашёл. Проверено: обязательные компании ({len(mandatory_checked(info))} из "
                      f"{len(mand)}), LinkedIn ({', '.join(li_paths) or 'не сработал'}), агрегаторы, карьерные сайты.")
+    suspects = [j for j in jobs if j.get("closed") or j.get("closed_suspect")]
+    if suspects:
+        lines.append("Возможно закрыты: " + "; ".join(f"{j.get('company', '')} — {j.get('title', '')}"[:80] for j in suspects))
+    skipped = state.get("skipped_closed") or []
+    if skipped:
+        lines.append(f"Закрытые не сохранены: {len(skipped)} (" +
+                     "; ".join(f"{i.get('company', '')} — {i.get('title', '')}"[:80] for i in skipped) + ")")
     if state.get("rules_changed"):
         lines.append("Правила/поиск менялись с прошлого запуска")
     bad = mandatory_unchecked(info)

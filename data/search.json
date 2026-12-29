@@ -241,7 +241,7 @@
   "limits": {
     "serpapi_queries": 8,
     "jsearch_reserve": 4,
-    "linkedin_pages": 1,
+    "linkedin_pages": 2,
     "web_searches": 10,
     "window_days": 2
   },

@@ -130,10 +130,11 @@ class LinkedInPagesTests(unittest.TestCase):
 
         def fetch(kw, loc, seconds, start=0):
             asked.append((kw, start))
-            return "" if kw == "PO" and start else card(len(asked))
+            n = len(asked) * 100
+            return card(n) if kw == "PO" else "".join(card(n + i) for i in range(10))
         out = self.run_guest(3, fetch)
-        self.assertEqual(asked, [("PM", 0), ("PM", 25), ("PM", 50), ("PO", 0), ("PO", 25)])
-        self.assertEqual(out["count"], 4)
+        self.assertEqual(asked, [("PM", 0), ("PO", 0), ("PM", 10), ("PM", 20)])  # a short page is the last one
+        self.assertEqual(out["count"], 31)
 
     def test_one_page_by_default(self):
         asked = []
@@ -144,9 +145,10 @@ class LinkedInPagesTests(unittest.TestCase):
         def fetch(kw, loc, seconds, start=0):
             if start:
                 raise RuntimeError("HTTP 429")
-            return card(1 if kw == "PM" else 2)
+            base = 0 if kw == "PM" else 100
+            return "".join(card(base + i) for i in range(10))
         out = self.run_guest(2, fetch)
-        self.assertEqual((out["count"], out["errors"], len(out["page_errors"])), (2, [], 2))
+        self.assertEqual((out["count"], out["errors"], len(out["page_errors"])), (20, [], 2))
 
     def test_no_next_page_after_the_budget(self):
         asked = []

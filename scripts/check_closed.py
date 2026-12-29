@@ -94,7 +94,7 @@ def main() -> None:
     if args.doc_id:
         targets = [j for j in jobs if j.get("doc_id") in args.doc_id]
     else:
-        targets = [j for j in jobs if j.get("status") in SCOPE_STATUSES and not j.get("closed")]
+        targets = [j for j in jobs if j.get("url") and j.get("status") in SCOPE_STATUSES and not j.get("closed")]
 
     results: list[dict[str, str]] = []
     not_checked = 0

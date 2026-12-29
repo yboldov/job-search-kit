@@ -28,6 +28,15 @@ ALLOWED_ROLES = {"cpo", "head_product", "product_director", "group_pm", "senior_
 ALLOWED_FORMATS = {"офис", "гибрид", "удалённо", "релокация"}
 ALLOWED_VERDICTS = {"apply", "caution", "skip"}
 ALLOWED_STATUSES = ("new", "later", "rejected", "applied")
+# What happened after applying. Kept apart from `status` (it stays "applied"): the site and the agent follow
+# applications by that status. An applied job without `stage` counts as "sent".
+STAGES = ("sent", "replied", "interview", "offer", "declined")
+CHANNELS = ("applied", "recruiter", "referral")
+RESUMES = ("LEAD", "PM")  # the tags of RESUME_FILES in cover_letter.py; the same list is in web/index.html
+APPLICATION_KEYS = ("stage", "stage_changed", "stage_log", "channel", "resume_sent", "interview_at")
+MANUAL_SOURCE = "вручную"
+# `verdict` follows the score; the same limits are in verdictOf (web/index.html) and data/rules.md
+APPLY_SCORE, CAUTION_SCORE = 80, 50
 REJECT_REASON_LABELS = {
     "local_language": "нужен местный язык",
     "company_too_big": "компания слишком большая",
@@ -178,6 +187,7 @@ def validate_assessment(raw: Any) -> dict[str, Any]:
     summary = raw.get("summary")
     if not isinstance(summary, str) or not summary.strip():
         raise ValueError("assessment.summary must be a non-empty string")
+    verdict = "apply" if score >= APPLY_SCORE else "caution" if score >= CAUTION_SCORE else "skip"
     clean: dict[str, Any] = {"score": score, "verdict": verdict, "summary": summary.strip()[:300]}
     for field, limit in LIST_LIMITS.items():
         clean[field] = _clean_list(raw.get(field), field, limit)
@@ -220,6 +230,15 @@ def rejections_summary(limit: int = 15) -> str:
         codes = ",".join(j.get("reject_reasons") or []) or "-"
         why = (j.get("reject_text") or j.get("user_note") or "").replace("\n", " ").strip()[:120] or "-"
         lines.append(f"{j.get('company', '')} | {j.get('title', '')} | {j.get('country', '')} | {codes} | {why}")
+    applied = [j for j in load_json(JOBS_PATH) if j.get("status") == "applied"]
+    row = lambda j: f"{j.get('company', '')} | {j.get('title', '')} | {j.get('country', '')} | {j.get('industry') or '-'}"
+    answered = [j for j in applied if was_answered(j)]
+    lines.append(f"Applied: {len(applied)}, the employer answered: {len(answered)}")
+    if answered:
+        lines.append("Answered (company | title | country | industry):")
+        lines += [row(j) for j in sorted(answered, key=lambda j: j.get("stage_changed", ""), reverse=True)[:limit]]
+    lines.append("Recently applied, what the user does choose (company | title | country | industry):")
+    lines += [row(j) for j in sorted(applied, key=lambda j: j.get("status_changed", ""), reverse=True)[:limit]]
     return "\n".join(lines)
 
 
@@ -273,6 +292,122 @@ def apply_status(job: dict[str, Any], new_status: str, changed_at: str) -> None:
     if job.get("follow_up_auto") is True:
         job.pop("follow_up", None)
         job.pop("follow_up_auto", None)
+    if new_status == "applied":
+        if "stage" not in job:
+            import cover_letter
+
+            job.update(stage="sent", stage_changed=changed_at, stage_log=[{"stage": "sent", "at": changed_at, "by": "site"}])
+            job.setdefault("channel", "applied")
+            job.setdefault("resume_sent", cover_letter.resume_tag(job))
+    elif job.get("stage") == "sent" and not was_answered(job):  # a mistaken click leaves no trace
+        for key in APPLICATION_KEYS:
+            job.pop(key, None)
+
+
+def was_answered(job: dict[str, Any]) -> bool:
+    """The employer once showed interest (a later refusal does not undo it)."""
+    stages = {job.get("stage")} | {e.get("stage") for e in job.get("stage_log") or [] if isinstance(e, dict)}
+    return bool(stages & {"replied", "interview", "offer"})
+
+
+def _interview_time(value: Any) -> str:
+    """YYYY-MM-DDTHH:MM, the user's local time."""
+    if not isinstance(value, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}", value):
+        raise ValueError("Дата интервью: нужен вид ГГГГ-ММ-ДДTЧЧ:ММ")
+    if not 2020 <= datetime.fromisoformat(value).year <= 2100:
+        raise ValueError("Дата интервью: неверный год")
+    return value
+
+
+def update_application(job: dict[str, Any], changes: dict[str, Any], at: str, by: str = "site") -> None:
+    """Change stage / channel / resume_sent / interview_at of an applied job. `by` is "site" or "auto" (a script or an agent):
+    "auto" never moves a stage back, so it cannot undo what the user set."""
+    if job.get("status") != "applied":
+        raise ValueError("Этап есть только у вакансий, на которые был отклик")
+    unknown = set(changes) - {"stage", "channel", "resume_sent", "interview_at"}
+    if unknown or not changes:
+        raise ValueError(f"Неизвестные поля: {', '.join(sorted(unknown))}" if unknown else "Нечего менять")
+    for key, allowed in (("stage", STAGES), ("channel", CHANNELS), ("resume_sent", RESUMES)):
+        if key in changes and changes[key] not in allowed:
+            raise ValueError(f"{key}: можно только {', '.join(allowed)}")
+    current = job.get("stage") or "sent"
+    stage = changes.get("stage", current)
+    when = changes.get("interview_at")
+    if when is not None:
+        when = _interview_time(when)
+        if "stage" not in changes and current in ("sent", "replied"):
+            stage = "interview"
+    if by == "auto" and (current == "declined" or STAGES.index(stage) < STAGES.index(current)):
+        if stage != current:
+            raise ValueError(f"Этап «{current}» уже дальше, чем «{stage}»: автоматически назад не меняю")
+    if "interview_at" in changes:
+        if when is None:
+            job.pop("interview_at", None)
+        else:
+            job["interview_at"] = when
+    for key in ("channel", "resume_sent"):
+        if key in changes:
+            job[key] = changes[key]
+    if stage != current or "stage" not in job:
+        job["stage"], job["stage_changed"] = stage, at
+        job.setdefault("stage_log", []).append({"stage": stage, "at": at, "by": by})
+
+
+def find_application(company: str) -> dict[str, Any]:
+    """The one applied job of this employer; ValueError with the candidates when it is not exactly one."""
+    key = company_key(company)
+    hits = [j for j in load_json(JOBS_PATH) if j.get("status") == "applied" and key and company_key(j.get("company", "")) == key]
+    if len(hits) != 1:
+        raise ValueError(f"Откликов в «{company}»: {len(hits)}. Нужен doc_id" +
+                         (": " + "; ".join(f"{j['doc_id']} ({j.get('title', '')})" for j in hits) if hits else ""))
+    return hits[0]
+
+
+def set_stage(doc_id: str, changes: dict[str, Any], by: str = "auto") -> dict[str, Any]:
+    jobs = load_json(JOBS_PATH)
+    job = next((j for j in jobs if j.get("doc_id") == doc_id), None)
+    if job is None:
+        raise ValueError(f"Unknown doc_id: {doc_id}")
+    update_application(job, changes, datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), by)
+    save_json(JOBS_PATH, jobs)
+    return job
+
+
+def new_manual_job(raw: dict[str, Any], existing: list[dict[str, Any]], at: str) -> dict[str, Any]:
+    """A job the user adds on the site, already in progress (e.g. a recruiter wrote first). Not saved here."""
+    text = {}
+    for key, label, limit in (("title", "Должность", 200), ("company", "Компания", 120), ("country", "Страна", 80), ("url", "Ссылка", 600)):
+        value = raw.get(key) or ""
+        if not isinstance(value, str) or len(value) > limit or any(ord(ch) < 32 for ch in value):
+            raise ValueError(f"{label}: нужен текст до {limit} знаков")
+        text[key] = value.strip()
+    if not text["title"] or not text["company"]:
+        raise ValueError("Нужны должность и компания")
+    if text["url"] and not re.match(r"https?://", text["url"], re.I):
+        raise ValueError("Ссылка должна начинаться с https://")
+    role = raw.get("role")
+    if role not in ALLOWED_ROLES:
+        raise ValueError("Выбери роль")
+    for j in existing:
+        same_url = text["url"] and j.get("url") and normalize_url(j["url"]) == normalize_url(text["url"])
+        if same_url or normalize_pair(j.get("company", ""), j.get("title", "")) == normalize_pair(text["company"], text["title"]):
+            raise ValueError(f"Уже есть в базе: {j.get('title', '')}, {j.get('company', '')}. Найди её через поиск")
+    ids = {j.get("doc_id") for j in existing}
+    base = doc_id = slugify(f"{text['company']}-{text['title']}")
+    n = 2
+    while doc_id in ids:
+        doc_id, n = f"{base}-{n}", n + 1
+    job: dict[str, Any] = {"doc_id": doc_id, "title": text["title"], "company": text["company"], "country": text["country"] or "не указано",
+                           "location": "", "format": "", "role": role, "url": text["url"],
+                           "source": MANUAL_SOURCE, "found": today_utc().isoformat(), "status": "new", "note": ""}
+    apply_status(job, "applied", at)
+    channel = raw.get("channel", "applied")
+    update_application(job, {"channel": channel}, at)
+    if raw.get("interview_at"):
+        update_application(job, {"interview_at": raw["interview_at"]}, at)
+    elif channel == "recruiter":  # they wrote first, so there is already an answer
+        update_application(job, {"stage": "replied"}, at)
+    return job
 
 
 def set_status(doc_id: str, new_status: str) -> dict[str, Any]:
@@ -293,8 +428,11 @@ def slugify(text: str) -> str:
     return slug[:64] or "job"
 
 
-def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
-    """Deduplicate, validate, and append new jobs to data/jobs.json."""
+def validate_and_add_jobs(candidates: list[dict[str, Any]], open_state: Any = None) -> dict[str, Any]:
+    """Deduplicate, validate, and append new jobs to data/jobs.json.
+
+    `open_state(url)` (the CLI passes describe_jobs.open_state) says whether the posting still takes
+    applications: "closed" is not saved (listed in `skipped_closed`), "unverified" is saved with a note."""
     unique = dedupe_candidates(candidates)
     existing = load_json(JOBS_PATH)
     existing_ids = {j.get("doc_id") for j in existing}
@@ -314,6 +452,7 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
     added: list[dict[str, Any]] = []
     warnings: list[str] = []
     possible_duplicates: list[dict[str, Any]] = []
+    skipped_closed: list[dict[str, str]] = []
     for item in unique:
         for req in ("title", "company", "country", "role", "url", "source", "note"):
             if req not in item or item[req] in ("", None):
@@ -326,6 +465,16 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
 
         if item.get("doc_id") and not re.fullmatch(r"[a-z0-9-]{1,80}", str(item["doc_id"])):
             raise ValueError(f"Invalid doc_id '{item['doc_id']}': use a-z0-9- only")
+        if open_state:
+            try:  # a failing check never blocks the save
+                state = open_state(item["url"])
+            except Exception:  # noqa: BLE001
+                state = "unverified"
+            if state == "closed":
+                skipped_closed.append({"title": item["title"], "company": item["company"], "url": item["url"]})
+                continue
+            if state == "unverified":  # in front: the resume tag stays at the end of the note
+                item = {**item, "note": f"Не проверена, открыта ли вакансия. {item['note']}"}
         doc_id = item.get("doc_id") or slugify(f"{item['company']}-{item['title']}-{item['country']}")
         base_id = doc_id
         counter = 2
@@ -371,7 +520,9 @@ def validate_and_add_jobs(candidates: list[dict[str, Any]]) -> dict[str, Any]:
         added.append(record)
 
     save_json(JOBS_PATH, existing)
-    result: dict[str, Any] = {"added_count": len(added), "added": [r["doc_id"] for r in added], "skipped_duplicates": len(candidates) - len(added)}
+    result: dict[str, Any] = {"added_count": len(added), "added": [r["doc_id"] for r in added], "skipped_duplicates": len(candidates) - len(added) - len(skipped_closed)}
+    if skipped_closed:
+        result["skipped_closed"] = skipped_closed
     if warnings:
         result["warnings"] = warnings
     result["possible_duplicates"] = possible_duplicates
@@ -670,6 +821,13 @@ def main() -> None:
     p_status.add_argument("doc_id")
     p_status.add_argument("status", choices=ALLOWED_STATUSES)
 
+    p_stage = sub.add_parser("set-stage", help="After applying: sent / replied / interview / offer / declined; never moves back")
+    p_stage.add_argument("doc_id", nargs="?")
+    p_stage.add_argument("--company", help="instead of doc_id, when there is one application to this employer")
+    p_stage.add_argument("--stage", choices=STAGES)
+    p_stage.add_argument("--interview-at", help="YYYY-MM-DDTHH:MM, your local time")
+    sub.add_parser("applications", help="Applied jobs: doc_id, company, title, stage, interview_at")
+
     p_run = sub.add_parser("record-run", help="Record or update daily run metadata")
     p_run.add_argument("--input", "-i", default="-", help="JSON file or '-' for stdin")
 
@@ -681,8 +839,15 @@ def main() -> None:
         items = read_input_json(args.input)
         print(json.dumps(dedupe_candidates(items), ensure_ascii=False, indent=2))
     elif args.cmd == "add-jobs":
+        import daily_report
+        import deadline
+        import describe_jobs
+
         items = read_input_json(args.input)
-        print(json.dumps(validate_and_add_jobs(items), ensure_ascii=False, indent=2))
+        deadline.start(40)  # all page checks together: the save must not run past the agent's command limit
+        result = validate_and_add_jobs(items, describe_jobs.open_state)
+        daily_report.add_skipped_closed(result.get("skipped_closed") or [])
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif args.cmd == "add-companies":
         print(json.dumps(add_companies(read_input_json(args.input)), ensure_ascii=False, indent=2))
     elif args.cmd == "assess":
@@ -701,6 +866,19 @@ def main() -> None:
         except ValueError as exc:
             sys.exit(str(exc))
         print(json.dumps({"doc_id": job["doc_id"], "status": job["status"], "status_changed": job["status_changed"]}, ensure_ascii=False))
+    elif args.cmd == "set-stage":
+        changes = {k: v for k, v in (("stage", args.stage), ("interview_at", args.interview_at)) if v}
+        try:
+            if bool(args.doc_id) == bool(args.company):
+                raise ValueError("Нужен doc_id или --company")
+            job = set_stage(args.doc_id or find_application(args.company)["doc_id"], changes)
+        except ValueError as exc:
+            sys.exit(str(exc))
+        print(json.dumps({k: job.get(k) for k in ("doc_id", "company", "title", "stage", "interview_at")}, ensure_ascii=False))
+    elif args.cmd == "applications":
+        print(json.dumps([{"doc_id": j.get("doc_id"), "company": j.get("company"), "title": j.get("title"), "stage": j.get("stage") or "sent",
+                           "interview_at": j.get("interview_at")} for j in load_json(JOBS_PATH) if j.get("status") == "applied"],
+                         ensure_ascii=False, indent=1))
     elif args.cmd == "record-run":
         item = read_input_json(args.input)
         print(json.dumps(record_run(item), ensure_ascii=False, indent=2))

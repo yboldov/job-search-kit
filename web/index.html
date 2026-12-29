@@ -798,16 +798,67 @@
     @keyframes cl-rot { to { transform: rotate(360deg); } }
     .hidden { display: none !important; }
 
+    /* card: score, chips, stages of an application */
+    .card-score { flex: none; }
+    .card-text { font-size: 14px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill.fresh { color: var(--later); background: var(--later-soft); border-color: transparent; }
+    .pill.flag { color: var(--bad); background: var(--bad-soft); border-color: transparent; white-space: normal; border-radius: 12px; }
+    .pill.meet { color: var(--applied); background: var(--applied-soft); border-color: transparent; }
+    .stage-row { display: flex; flex-wrap: wrap; gap: 6px; }
+    .stage-btn { border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; padding: 7px 12px; border-radius: 9px; cursor: pointer; }
+    .stage-btn.on { background: var(--applied-soft); border-color: var(--applied); color: var(--applied); }
+    .stage-btn.on.declined { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+    .app-fields { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--muted); }
+    .app-fields label { display: inline-flex; align-items: center; gap: 6px; }
+    .app-fields select, .app-fields input, .add-grid select, .add-grid input { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; font: inherit; font-size: 13px; min-width: 0; }
+    .funnel { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+    .funnel button { font: inherit; background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 12px; padding: 9px 4px; cursor: pointer; }
+    .funnel button.on { border-color: var(--applied); background: var(--applied-soft); }
+    .funnel b { display: block; font-size: 20px; line-height: 1.25; }
+    .funnel span { font-size: 12px; color: var(--muted); }
+    .rates { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 9px 14px; margin-bottom: 14px; font-size: 13px; }
+    .rates summary { cursor: pointer; font-weight: 600; }
+    .rates-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 26px; margin-top: 8px; }
+    .rates-grid h4 { margin: 4px 0; font-size: 12px; color: var(--subtle); }
+    .rates-grid div.rr { display: flex; justify-content: space-between; gap: 8px; }
+    .add-box { background: var(--card); border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
+    .add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin: 10px 0; }
+    .add-grid label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+    .menu { position: relative; }
+    .menu summary { list-style: none; }
+    .menu summary::-webkit-details-marker { display: none; }
+    .menu-box { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; display: grid; gap: 8px; min-width: 230px; background: var(--card); border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px; box-shadow: 0 8px 24px rgba(15, 23, 42, .18); }
+    .menu-box .btn-ghost { text-align: left; }
+    .only-phone { display: none; }
+    #countryFilter { max-width: 135px; }
+    .search-wrap { flex-basis: 170px; min-width: 150px; }
+
     @media (max-width: 720px) {
-      .topbar-inner { padding: 12px 14px 8px; }
+      .topbar-inner { padding: 10px 14px 6px; }
+      .header-row { flex-wrap: nowrap; }
+      .brand h1 { font-size: 18px; white-space: nowrap; }
+      .subtitle { display: none; }
+      .header-controls { flex-wrap: nowrap; }
+      .sync-pill:not(.busy):not(.err) { display: none; }
+      .tabs-bar { margin-top: 8px; }
+      .only-phone { display: inline-flex; }
+      .search-wrap { flex: 1 1 0; min-width: 0; }
+      .kbd-hint { display: none; }
+      .filters-card { padding: 8px; margin-bottom: 12px; }
+      .filters-card:not(.open) .f-extra { display: none; }
+      .filters-card select { flex: 1 1 40%; min-width: 0; }
+      .funnel { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .card-top { flex-wrap: nowrap; }
       .main { padding: 14px 14px 84px; }
       .card-foot { align-items: stretch; }
       .triage-bar {
         width: 100%;
-        display: grid;
-        grid-template-columns: 1fr 1fr;
+        display: flex;
+        flex-wrap: wrap;
       }
-      .triage-btn { min-height: 40px; }
+      .triage-btn { min-height: 40px; flex: 1 1 36%; justify-content: center; }
+      .triage-btn.more { flex: 0 0 auto; min-width: 48px; }
       .filter-meta { width: 100%; margin-left: 0; justify-content: space-between; }
     }
   </style>
@@ -825,14 +876,20 @@
             <span class="sync-dot"></span>
             <span id="syncText">Синхронизировано</span>
           </div>
-          <div class="segmented" role="group" aria-label="Тема оформления">
-            <button type="button" data-theme-btn="system" onclick="setTheme('system')">Авто</button>
-            <button type="button" data-theme-btn="light" onclick="setTheme('light')">Светлая</button>
-            <button type="button" data-theme-btn="dark" onclick="setTheme('dark')">Тёмная</button>
-          </div>
           <button type="button" class="btn-ghost" id="btnSearch" onclick="switchTab('search')">Поиск</button>
-          <button type="button" class="btn-ghost" id="btnRuns" onclick="switchTab('runs')">История запусков</button>
-          <button type="button" class="btn-ghost" onclick="loadData(true)">Обновить</button>
+          <details class="menu" id="topMenu">
+            <summary class="btn-ghost" aria-label="Меню">⋯</summary>
+            <div class="menu-box">
+              <div class="segmented" role="group" aria-label="Тема оформления">
+                <button type="button" data-theme-btn="system" onclick="setTheme('system')">Авто</button>
+                <button type="button" data-theme-btn="light" onclick="setTheme('light')">Светлая</button>
+                <button type="button" data-theme-btn="dark" onclick="setTheme('dark')">Тёмная</button>
+              </div>
+              <button type="button" class="btn-ghost" id="btnRuns" onclick="closeMenu(); switchTab('runs')">История запусков</button>
+              <button type="button" class="btn-ghost" onclick="closeMenu(); exportCsv()">Выгрузить CSV</button>
+              <button type="button" class="btn-ghost" onclick="closeMenu(); loadData(true)">Обновить</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -842,12 +899,13 @@
 
   <main class="main">
     <section id="jobsSection">
-      <div class="filters-card">
+      <div class="filters-card" id="filtersCard">
         <div class="search-wrap">
-          <input id="qInput" type="search" placeholder="Поиск по должности, компании, стране, заметке, оценке, причине отказа..." oninput="onFilterChange()" />
+          <input id="qInput" type="search" placeholder="Поиск по всем вакансиям" oninput="onFilterChange()" />
           <span class="kbd-hint">/</span>
         </div>
-        <select id="roleFilter" onchange="onFilterChange()">
+        <button type="button" class="chip-toggle only-phone" id="btnFilters" onclick="document.getElementById('filtersCard').classList.toggle('open')">Фильтры</button>
+        <select id="roleFilter" class="f-extra" onchange="onFilterChange()">
           <option value="">Все роли</option>
           <option value="cpo">CPO</option>
           <option value="head_product">Head of Product</option>
@@ -855,22 +913,25 @@
           <option value="group_pm">Group PM</option>
           <option value="senior_pm">Senior PM</option>
         </select>
-        <select id="sortOrder" onchange="onFilterChange()">
+        <select id="countryFilter" class="f-extra" onchange="onFilterChange()" aria-label="Страна"><option value="">Все страны</option></select>
+        <select id="sortOrder" class="f-extra" onchange="onFilterChange()">
           <option value="priority">По приоритету</option>
           <option value="newest">Сначала свежие</option>
           <option value="company">По компании</option>
           <option value="score">По баллу</option>
           <option value="due">По сроку</option>
         </select>
-        <button type="button" class="chip-toggle" id="btnMandatory" onclick="toggleChip('mandatory')">★ Обязательные</button>
+        <button type="button" class="chip-toggle f-extra" id="btnMandatory" onclick="toggleChip('mandatory')">★ Обязательные</button>
         <div class="filter-meta">
           <span id="visibleCounter">Показано 0</span>
-          <button type="button" class="btn-ghost btn-export" onclick="exportCsv()">⬇ Выгрузить CSV</button>
+          <button type="button" class="btn-ghost" onclick="toggleAdd()">+ Добавить</button>
           <button type="button" class="note-link hidden" id="btnResetFilters" onclick="resetFilters()">Сбросить</button>
         </div>
       </div>
 
+      <div id="addBox"></div>
       <div id="dueStrip"></div>
+      <div id="funnel"></div>
       <div class="jobs-list" id="jobsList"></div>
     </section>
 
@@ -896,7 +957,7 @@
     const THEME_KEY = "job_tracker_theme";
     const STATUS_TABS = [
       { id: "review", label: "Разобрать" },
-      { id: "applied", label: "Откликнулся" },
+      { id: "applied", label: "Отклики" },
       { id: "archive", label: "Архив" },
     ];
     // Which tab a job lives in: the path of a vacancy, not its raw status.
@@ -906,6 +967,8 @@
       return "review";
     }
     function tabOfJob(job) {
+      // An application lives on after the posting is closed: interviews usually come then.
+      if (job.status === "applied") return stageOf(job) === "declined" ? "archive" : "applied";
       if (job.closed) return "archive";
       return tabOfStatus(job.status || "new");
     }
@@ -933,6 +996,12 @@
       group_pm: "Group PM",
       senior_pm: "Senior PM",
     };
+    const STAGES = [["sent", "Отправлен"], ["replied", "Ответили"], ["interview", "Интервью"], ["offer", "Оффер"], ["declined", "Отказ"]];
+    const STAGE_LABELS = Object.fromEntries(STAGES);
+    const CHANNELS = [["applied", "Мой отклик"], ["recruiter", "Рекрутер написал сам"], ["referral", "Знакомые"]];
+    const RESUMES = [["LEAD", "Lead"], ["PM", "PM"]]; // the same tags as RESUMES in scripts/tracker.py
+    const SILENCE_DAYS = 21; // no answer for this long = «тишина»
+    const APPLICATION_KEYS = ["stage", "stage_changed", "stage_log", "channel", "resume_sent", "interview_at"];
     const ROLE_ORDER = { cpo: 0, head_product: 1, product_director: 2, group_pm: 3, senior_pm: 4 };
 
     let state = {
@@ -949,6 +1018,9 @@
       searchMsg: "",
       rulesMsg: "",
       mandatoryOnly: false,
+      stageFilter: "",
+      ratesOpen: false,
+      addDraft: null,
       openNotes: new Set(),
       letters: {},
       openDetails: new Set(),
@@ -1014,8 +1086,8 @@
       return String(job.note || "").includes("★ обязательная компания");
     }
 
-    function extractResumeTag(note) {
-      const m = String(note || "").match(/Резюме:\s*[«"]?([A-Za-zА-Яа-я]+)[»"]?/);
+    function extractResumeTag(job) {
+      const m = String(job.note || "").match(/Резюме:?\s*[«"]?([A-Za-zА-Яа-я]+)[»"]?/);
       return m ? m[1] : "";
     }
 
@@ -1235,6 +1307,7 @@
 
     function switchTab(tabId) {
       state.reasonDraft = null;
+      state.stageFilter = "";
       state.activeTab = tabId;
       if (tabId === "search" && !state.search) loadSearch();
       render();
@@ -1896,6 +1969,8 @@
     function resetFilters() {
       document.getElementById("qInput").value = "";
       document.getElementById("roleFilter").value = "";
+      document.getElementById("countryFilter").value = "";
+      state.stageFilter = "";
       document.getElementById("sortOrder").value = "priority";
       state.mandatoryOnly = false;
       render();
@@ -1933,7 +2008,7 @@
 
     // Сколько дней до срока: <0 просрочено, 0 сегодня; null — срок не показываем.
     function followDelta(job) {
-      if (!manualFollow(job) || job.closed || (job.status || "new") === "rejected") return null;
+      if (!manualFollow(job) || (job.closed && job.status !== "applied") || (job.status || "new") === "rejected") return null;
       return daysBetween(todayIso(), job.follow_up);
     }
 
@@ -1948,9 +2023,155 @@
       return [a.summary, ...(a.strengths || []), ...(a.gaps || []), ...(a.red_flags || []), reasonText(job)];
     }
 
+    // ---------- After applying: stages, funnel, jobs added by hand ----------
+    function stageOf(job) { return job.stage || "sent"; }
+    function wasAnswered(job) {
+      return [stageOf(job), ...(job.stage_log || []).map((e) => e.stage)].some((s) => ["replied", "interview", "offer"].includes(s));
+    }
+    function daysSilent(job) {
+      if (stageOf(job) !== "sent" || !job.status_changed) return 0;
+      return daysBetween(job.status_changed.slice(0, 10), todayIso());
+    }
+    function isSilent(job) { return daysSilent(job) >= SILENCE_DAYS; }
+    function resumeOf(job) { return job.resume_sent || extractResumeTag(job).toUpperCase(); }
+    function stageMatches(job, key) {
+      if (job.status !== "applied") return false;
+      return key === "all" || (key === "silent" ? isSilent(job) : stageOf(job) === key);
+    }
+
+    // interview_at is the user's local time, unlike the UTC dates of the scripts
+    function localToday() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
+
+    function meetText(job) {
+      if (!job.interview_at) return "";
+      const [day, time] = job.interview_at.split("T");
+      const d = daysBetween(localToday(), day);
+      if (d < 0) return `Интервью было ${fmtDate(day)}`;
+      return `Интервью ${d === 0 ? "сегодня" : d === 1 ? "завтра" : fmtDate(day)}, ${time}`;
+    }
+
+    function applicationHtml(job) {
+      if (job.status !== "applied") return "";
+      const id = esc(job.doc_id);
+      const opts = (list, cur) => (list.some(([v]) => v === cur) ? "" : '<option value="" selected disabled>не указано</option>')
+        + list.map(([v, l]) => `<option value="${v}" ${v === cur ? "selected" : ""}>${l}</option>`).join("");
+      return `
+        <div class="stage-row" role="group" aria-label="Этап">
+          ${STAGES.map(([v, l]) => `<button type="button" class="stage-btn ${v} ${stageOf(job) === v ? "on" : ""}" aria-pressed="${stageOf(job) === v}" onclick="saveApplication('${id}', { stage: '${v}' })">${l}</button>`).join("")}
+        </div>
+        <div class="app-fields">
+          <label>Канал <select onchange="saveApplication('${id}', { channel: this.value })">${opts(CHANNELS, job.channel || "applied")}</select></label>
+          <label>Резюме <select onchange="saveApplication('${id}', { resume_sent: this.value })">${opts(RESUMES, resumeOf(job))}</select></label>
+          <label>Интервью <input type="datetime-local" value="${esc(job.interview_at || "")}" onchange="saveApplication('${id}', { interview_at: this.value || null })"></label>
+        </div>`;
+    }
+
+    async function saveApplication(docId, changes) {
+      const job = state.jobs.find((j) => j.doc_id === docId);
+      if (!job) return;
+      setSyncState("busy", "Сохраняю...");
+      try {
+        const res = await fetch(`/api/jobs/${encodeURIComponent(docId)}/application`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(changes),
+        });
+        const updated = await res.json();
+        if (!res.ok) throw new Error(updated.error || `HTTP ${res.status}`);
+        const before = stageOf(job);
+        syncApplication(job, updated);
+        setSyncState("", "Сохранено");
+        render();
+        showToast(before !== stageOf(job) ? `Этап: «${STAGE_LABELS[stageOf(job)]}»${stageOf(job) === "declined" ? ", карточка теперь в архиве" : ""}` : "Сохранено");
+      } catch (err) {
+        setSyncState("err", "Ошибка сохранения");
+        render();
+        showToast(`Не сохранилось: ${err.message}`);
+      }
+    }
+
+    function syncApplication(job, updated) {
+      for (const k of APPLICATION_KEYS) { if (k in updated) job[k] = updated[k]; else delete job[k]; }
+    }
+
+    function renderFunnel() {
+      const el = document.getElementById("funnel");
+      if (state.activeTab !== "applied") { el.innerHTML = ""; return; }
+      const apps = state.jobs.filter((j) => j.status === "applied");
+      const cells = [["all", "отклики"], ["replied", "ответили"], ["interview", "интервью"], ["offer", "оффер"], ["declined", "отказ"], ["silent", "тишина"]];
+      const rows = (title, label) => {
+        const groups = {};
+        for (const j of apps) { const k = label(j) || "не указано"; (groups[k] ||= [0, 0])[0] += 1; if (wasAnswered(j)) groups[k][1] += 1; }
+        const sorted = Object.entries(groups).sort((a, b) => b[1][1] - a[1][1] || b[1][0] - a[1][0]);
+        return `<div><h4>${title}</h4>${sorted.slice(0, 8).map(([k, [n, a]]) =>
+          `<div class="rr"><span>${esc(k)}</span><span>${a} из ${n}</span></div>`).join("")}${sorted.length > 8 ? `<div class="rr"><span>и ещё ${sorted.length - 8}</span></div>` : ""}</div>`;
+      };
+      const channels = Object.fromEntries(CHANNELS);
+      const answered = apps.filter(wasAnswered).length;
+      el.innerHTML = `
+        <div class="funnel">${cells.map(([k, l]) => `<button type="button" class="${state.stageFilter === k ? "on" : ""}" aria-pressed="${state.stageFilter === k}" onclick="setStageFilter('${k}')"><b>${apps.filter((j) => stageMatches(j, k)).length}</b><span>${l}</span></button>`).join("")}</div>
+        <details class="rates" ${state.ratesOpen ? "open" : ""} ontoggle="state.ratesOpen = this.open">
+          <summary>Что даёт ответы: ${answered} из ${apps.length}</summary>
+          <div class="rates-grid">${rows("Канал", (j) => channels[j.channel || "applied"])}${rows("Роль", (j) => ROLE_LABELS[j.role])}${rows("Резюме", resumeOf)}${rows("Страна", (j) => j.country)}</div>
+        </details>`;
+    }
+
+    function setStageFilter(key) {
+      state.stageFilter = state.stageFilter === key ? "" : key;
+      render();
+    }
+
+    function toggleAdd() {
+      state.addDraft = state.addDraft ? null : { role: Object.keys(ROLE_LABELS)[0], channel: "recruiter" };
+      renderAdd();
+    }
+
+    function renderAdd() {
+      const el = document.getElementById("addBox");
+      const d = state.addDraft;
+      if (!d) { el.innerHTML = ""; return; }
+      const input = (k, label, extra = "") => `<label>${label}<input value="${esc(d[k] || "")}" oninput="state.addDraft.${k} = this.value" ${extra}></label>`;
+      const select = (k, label, list) => `<label>${label}<select onchange="state.addDraft.${k} = this.value">${list.map(([v, l]) => `<option value="${v}" ${d[k] === v ? "selected" : ""}>${l}</option>`).join("")}</select></label>`;
+      el.innerHTML = `<div class="add-box"><strong>Добавить вакансию, где уже идёт разговор</strong>
+        <div class="add-grid">
+          ${input("title", "Должность", 'maxlength="200"')}${input("company", "Компания или агентство", 'maxlength="120"')}
+          ${select("role", "Роль", Object.entries(ROLE_LABELS))}${select("channel", "Канал", CHANNELS)}
+          ${input("country", "Страна", 'maxlength="80"')}${input("url", "Ссылка (если есть)", 'type="url" maxlength="600"')}
+          ${input("interview_at", "Интервью (если назначено)", 'type="datetime-local"')}
+        </div>
+        <div class="cl-actions"><button type="button" class="cl-btn pri" onclick="saveAdd()">Добавить</button><button type="button" class="cl-btn" onclick="toggleAdd()">Отмена</button><span class="cl-err" id="addErr"></span></div></div>`;
+      if (!d.title) el.querySelector("input").focus();
+    }
+
+    async function saveAdd() {
+      try {
+        const res = await fetch("/api/jobs", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(state.addDraft) });
+        const job = await res.json();
+        if (!res.ok) throw new Error(job.error || `HTTP ${res.status}`);
+        state.jobs.push(job);
+        state.addDraft = null;
+        state.stageFilter = "";
+        switchTab("applied");
+        showToast("Добавлено в «Отклики»");
+      } catch (err) {
+        document.getElementById("addErr").textContent = err.message;
+      }
+    }
+
+    function closeMenu() { document.getElementById("topMenu").open = false; }
+
+    function renderCountries() {
+      const el = document.getElementById("countryFilter");
+      const counts = {};
+      for (const j of state.jobs) if (tabOfJob(j) === state.activeTab || j.country === el.value) counts[j.country] = (counts[j.country] || 0) + 1;
+      const cur = el.value;
+      el.innerHTML = '<option value="">Все страны</option>' + Object.entries(counts).sort((a, b) => b[1] - a[1])
+        .map(([c, n]) => `<option value="${esc(c)}">${esc(c)} · ${n}</option>`).join("");
+      el.value = cur;
+    }
+
     function getFilteredJobs() {
       const q = document.getElementById("qInput").value.trim().toLowerCase();
       const role = document.getElementById("roleFilter").value;
+      const country = document.getElementById("countryFilter").value;
       const sortBy = document.getElementById("sortOrder").value;
 
       const list = state.jobs.filter((job) => {
@@ -1958,8 +2179,11 @@
         const pendingHere = state.reasonDraft && state.reasonDraft.docId === job.doc_id;
         // A search looks through every tab; without one the tab decides.
         if (!q && state.activeTab !== "all" && !pendingHere) {
-          if (tabOfJob(job) !== state.activeTab) return false;
+          if (state.activeTab === "applied" && state.stageFilter) {
+            if (!stageMatches(job, state.stageFilter)) return false;
+          } else if (tabOfJob(job) !== state.activeTab) return false;
         }
+        if (country && job.country !== country) return false;
         if (role && job.role !== role) return false;
         if (state.mandatoryOnly && !isMandatory(job)) return false;
         if (q) {
@@ -1992,6 +2216,14 @@
           const cmp = String(a.company || "").localeCompare(String(b.company || ""), "ru");
           if (cmp !== 0) return cmp;
         }
+        if (sortBy === "priority" && state.activeTab === "applied" && !q) {
+          // the furthest applications first, the nearest interview on top, then the latest sent
+          const rank = { offer: 0, interview: 1, replied: 2, sent: 3, declined: 4 };
+          const d = (rank[stageOf(a)] ?? 3) - (rank[stageOf(b)] ?? 3);
+          if (d) return d;
+          const future = (j) => (j.interview_at && j.interview_at.slice(0, 10) >= localToday() ? j.interview_at : "9999");
+          return future(a).localeCompare(future(b)) || String(b.status_changed || "").localeCompare(String(a.status_changed || ""));
+        }
         const ma = isMandatory(a) ? 0 : 1;
         const mb = isMandatory(b) ? 0 : 1;
         if (ma !== mb) return ma - mb;
@@ -2017,13 +2249,14 @@
     function exportCsv() {
       const list = getFilteredJobs();
       const header = ["Должность", "Компания", "Страна", "Город", "Формат", "Роль", "Статус", "Балл", "Совет",
-        "Напомнить", "Ссылка", "Источник", "Опубликовано", "Найдено", "Заметка", "Ваша заметка", "Причины отказа", "Закрыта"];
+        "Напомнить", "Ссылка", "Источник", "Опубликовано", "Найдено", "Заметка", "Ваша заметка", "Причины отказа", "Закрыта", "Этап", "Канал", "Резюме", "Интервью"];
       const rows = list.map((j) => [
         j.title, j.company, j.country, j.location, j.format, ROLE_LABELS[j.role] || j.role,
         STATUS_LABELS[j.status || "new"] || j.status,
         j.assessment && typeof j.assessment.score === "number" ? j.assessment.score : "",
         j.assessment ? (VERDICT_LABELS[j.assessment.verdict] || "") : "",
         manualFollow(j), j.url, j.source, j.posted, j.found, j.note, j.user_note, reasonText(j), j.closed || "",
+        ...(j.status === "applied" ? [STAGE_LABELS[stageOf(j)], Object.fromEntries(CHANNELS)[j.channel || "applied"], resumeOf(j), (j.interview_at || "").replace("T", " ")] : ["", "", "", ""]),
       ]);
       const csv = "\ufeff" + [header, ...rows].map((r) => r.map(csvCell).join(";")).join("\r\n") + "\r\n";
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -2215,10 +2448,13 @@
       const hasFilters = Boolean(
         document.getElementById("qInput").value.trim() ||
         document.getElementById("roleFilter").value ||
+        document.getElementById("countryFilter").value ||
+        state.stageFilter ||
         state.mandatoryOnly
       );
       document.getElementById("btnMandatory").classList.toggle("active", state.mandatoryOnly);
       document.getElementById("btnResetFilters").classList.toggle("hidden", !hasFilters);
+      document.getElementById("btnFilters").classList.toggle("active", hasFilters);
     }
 
     function fmtDM(iso) {
@@ -2226,26 +2462,56 @@
       return m ? `${m[2]}.${m[1]}` : String(iso || "");
     }
 
-    function assessmentHtml(job) {
+    // The verdict follows the score, also for jobs assessed under the older limits (70 / 45).
+    function verdictOf(score) { return score >= 80 ? "apply" : score >= 50 ? "caution" : "skip"; }
+
+    function scoreHtml(job) {
       const a = job.assessment;
       if (!a || typeof a.score !== "number") return "";
-      const verdict = ["apply", "caution", "skip"].includes(a.verdict) ? a.verdict : "caution";
-      const open = state.openDetails.has(job.doc_id);
+      const v = verdictOf(a.score);
+      return `<span class="score-badge card-score ${v}" title="${esc(VERDICT_LABELS[v])}">${esc(a.score)}</span>`;
+    }
+
+    function chipsHtml(job, tab) {
+      const chips = [];
+      const add = (cls, text) => chips.push(`<span class="pill ${cls}">${text}</span>`);
+      const applied = job.status === "applied";
+      if (applied && job.interview_at) add("meet", esc(meetText(job)));
+      if (applied && isSilent(job)) add("fresh", `Тишина ${daysSilent(job)} ${plural(daysSilent(job), "день", "дня", "дней")}`);
+      if (job.closed) add("closed-badge", `Закрыта ${esc(fmtDM(job.closed))}`);
+      if (tab === "review" && job.found === todayIso()) add("fresh", "новое сегодня");
+      const follow = followBadgeHtml(job);
+      if (follow) chips.push(follow);
+      if (isMandatory(job)) add("star", "★ Обязательная");
+      if (isPriorityPlace(job)) add("prio", "📍 Приоритетное место");
+      if (/^Не проверена, открыта ли/.test(job.note || "")) add("flag", "не проверено, открыта ли");
+      if (job.possible_duplicate_of) add("flag", "возможный дубль");
+      if (tab === "review") for (const f of (job.assessment?.red_flags || []).slice(0, 3)) add("flag", esc(f));
+      if (!applied) { const tag = extractResumeTag(job); if (tag) add("cv", `резюме ${esc(tag)}`); }
+      return chips.length ? `<div class="chips">${chips.join("")}</div>` : "";
+    }
+
+    function detailsHtml(job) {
+      if (!state.openDetails.has(job.doc_id)) return "";
+      const a = job.assessment;
+      const id = esc(job.doc_id);
       const list = (items) => (Array.isArray(items) && items.length)
         ? `<ul>${items.map((x) => `<li>${richText(x)}</li>`).join("")}</ul>` : `<div class="assess-summary">—</div>`;
       return `
-        <div class="assess-row">
-          <span class="score-badge ${verdict}">${esc(a.score)} · ${esc(VERDICT_LABELS[verdict])}</span>
-          <span class="assess-summary">${richText(a.summary || "")}</span>
-          <button type="button" class="note-link" onclick="toggleDetails('${esc(job.doc_id)}')">${open ? "Свернуть ▴" : "Подробнее ▾"}</button>
-        </div>
-        ${open ? `
-          <div class="assess-details">
+        ${a ? `<div class="assess-details">
             <div class="assess-box ok"><h4>Совпадает</h4>${list(a.strengths)}</div>
             <div class="assess-box gap"><h4>Не хватает</h4>${list(a.gaps)}</div>
             <div class="assess-box flag"><h4>Красные флаги</h4>${list(a.red_flags)}</div>
           </div>` : ""}
-      `;
+        ${a?.summary && job.note ? `<div class="job-note">${richText(job.note)}</div>` : ""}
+        <div class="meta-line">
+          <span>${esc(ROLE_LABELS[job.role] || job.role)}</span>
+          <span>Источник: ${esc(job.source)}</span>
+          <span>Опубл.: ${esc(job.posted || "н/д")}</span>
+          <span>Найдено: ${esc(job.found)}</span>
+          <button type="button" class="note-link" onclick="toggleNote('${id}')">${state.openNotes.has(job.doc_id) ? "Скрыть заметку" : (job.user_note ? "Изменить заметку" : "+ Личная заметка")}</button>
+          <button type="button" class="note-link" onclick="toggleFollow('${id}')">⏰ Срок</button>
+        </div>`;
     }
 
     function reasonHtml(job) {
@@ -2342,7 +2608,6 @@
       container.innerHTML = list.map((job) => {
         const st = job.status || "new";
         const mandatory = isMandatory(job);
-        const resumeTag = extractResumeTag(job.note);
         const noteOpen = state.openNotes.has(job.doc_id);
         const btn = (targetStatus, label) => `
           <button type="button"
@@ -2353,34 +2618,30 @@
           </button>
         `;
 
-        const isClosed = Boolean(job.closed);
+        const isClosed = Boolean(job.closed) && st !== "applied";
+        const detailsOpen = state.openDetails.has(job.doc_id);
         // Buttons follow the stage of the vacancy, not one fixed set.
         const tab = tabOfJob(job);
         const letterBtn = letterButtonHtml(job);
         const actions = tab === "review"
           ? `${btn("applied", "✈ Откликнулся")}${letterBtn}${btn("rejected", "✕ Не подходит")}${btn("later", "◷ На потом")}`
           : tab === "applied"
-            ? `${btn("new", "↩ Вернуть в разбор")}${btn("rejected", "✕ Отказ / не подходит")}${letterBtn}`
-            : isClosed ? "" : btn("new", "↩ Вернуть в разбор");
+            ? `${letterBtn}${detailsOpen ? btn("new", "↩ Вернуть в разбор") + btn("rejected", "✕ Не подходит") : ""}`
+            : isClosed || (st === "applied" && !detailsOpen) ? "" : btn("new", "↩ Вернуть в разбор");
         return `
           <article class="job-card ${mandatory ? "mandatory" : ""} ${isClosed ? "is-closed" : ""}" id="card-${esc(job.doc_id)}">
             <div class="card-top">
               <div>
-                <a class="job-title" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">${esc(job.title)}</a>
+                ${job.url ? `<a class="job-title" href="${esc(safeUrl(job.url))}" target="_blank" rel="noopener noreferrer">${esc(job.title)}</a>` : `<span class="job-title">${esc(job.title)}</span>`}
                 <div class="job-sub">${esc(job.company)} · ${esc(job.location || job.country)}${job.format ? " · " + esc(job.format) : ""}${job.industry ? " · " + esc(job.industry) : ""}</div>
               </div>
-              <div class="pills">
-                ${isClosed ? `<span class="pill closed-badge">Закрыта ${esc(fmtDM(job.closed))}${st === "applied" ? " · вы откликались" : ""}</span>` : ""}
-                ${followBadgeHtml(job)}
-                ${mandatory ? '<span class="pill star">★ Обязательная</span>' : ""}
-                ${isPriorityPlace(job) ? '<span class="pill prio" title="Приоритетное место из «Поиска»">📍 Приоритетное место</span>' : ""}
-                <span class="pill">${esc(ROLE_LABELS[job.role] || job.role)}</span>
-                ${resumeTag ? `<span class="pill cv">CV: ${esc(resumeTag)}</span>` : ""}
-              </div>
+              ${scoreHtml(job)}
             </div>
 
-            ${assessmentHtml(job)}
-            <div class="job-note">${richText(job.note)}</div>
+            ${chipsHtml(job, tab)}
+            ${job.assessment?.summary || job.note ? `<div class="card-text">${richText(job.assessment?.summary || job.note)}</div>` : ""}
+            ${applicationHtml(job)}
+            ${detailsHtml(job)}
             ${reasonHtml(job)}
             ${followEditorHtml(job)}
             ${letterPanelHtml(job)}
@@ -2395,17 +2656,9 @@
             ` : (job.user_note ? `<div class="user-note-saved">${richText(job.user_note)}</div>` : "")}
 
             <div class="card-foot">
-              <div class="meta-line">
-                <span>Источник: ${esc(job.source)}</span>
-                <span>Опубл.: ${esc(job.posted || "н/д")}</span>
-                <span>Найдено: ${esc(job.found)}</span>
-                <button type="button" class="note-link" onclick="toggleNote('${esc(job.doc_id)}')">
-                  ${noteOpen ? "Скрыть заметку" : (job.user_note ? "Изменить заметку" : "+ Личная заметка")}
-                </button>
-                <button type="button" class="note-link" onclick="toggleFollow('${esc(job.doc_id)}')">⏰ Срок</button>
-              </div>
               <div class="triage-bar">
                 ${actions}
+                <button type="button" class="triage-btn more" aria-expanded="${detailsOpen}" aria-label="Подробнее" title="Подробнее" onclick="toggleDetails('${esc(job.doc_id)}')">${detailsOpen ? "Свернуть" : "⋯"}</button>
               </div>
             </div>
           </article>
@@ -2458,7 +2711,10 @@
       } else if (isWhere) {
         renderSearch();
       } else {
+        renderCountries();
+        renderAdd();
         renderDueStrip();
+        renderFunnel();
         renderJobs();
       }
     }
@@ -2492,6 +2748,7 @@
         const updated = await res.json();
         Object.assign(job, updated);
         syncFollow(job, updated);
+        syncApplication(job, updated);
         setSyncState("", "Сохранено");
         render();
         showToast(
